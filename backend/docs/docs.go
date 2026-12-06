@@ -26485,6 +26485,9 @@ const docTemplate = `{
                 "percent": {
                     "type": "integer"
                 },
+                "pull": {
+                    "$ref": "#/definitions/InfraPullProgressDTO"
+                },
                 "serviceID": {
                     "type": "string"
                 },
@@ -26607,6 +26610,42 @@ const docTemplate = `{
                 }
             }
         },
+        "InfraPullProgressDTO": {
+            "type": "object",
+            "required": [
+                "currentBytes",
+                "image",
+                "layersDone",
+                "layersTotal",
+                "percent",
+                "phase",
+                "totalBytes"
+            ],
+            "properties": {
+                "currentBytes": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "layersDone": {
+                    "type": "integer"
+                },
+                "layersTotal": {
+                    "type": "integer"
+                },
+                "percent": {
+                    "type": "integer"
+                },
+                "phase": {
+                    "description": "resolving | downloading | extracting | done",
+                    "type": "string"
+                },
+                "totalBytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "InspectDirRequest": {
             "type": "object",
             "required": [
@@ -26665,6 +26704,9 @@ const docTemplate = `{
                 "percent": {
                     "type": "integer"
                 },
+                "pull": {
+                    "$ref": "#/definitions/PullProgressDTO"
+                },
                 "service": {
                     "type": "string"
                 },
@@ -26672,6 +26714,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "step": {
+                    "type": "string"
+                },
+                "substep": {
                     "type": "string"
                 },
                 "timestamp": {
@@ -32682,6 +32727,42 @@ const docTemplate = `{
                 },
                 "upstreamModelName": {
                     "type": "string"
+                }
+            }
+        },
+        "PullProgressDTO": {
+            "type": "object",
+            "required": [
+                "currentBytes",
+                "image",
+                "layersDone",
+                "layersTotal",
+                "percent",
+                "phase",
+                "totalBytes"
+            ],
+            "properties": {
+                "currentBytes": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "layersDone": {
+                    "type": "integer"
+                },
+                "layersTotal": {
+                    "type": "integer"
+                },
+                "percent": {
+                    "type": "integer"
+                },
+                "phase": {
+                    "description": "resolving | downloading | extracting | done",
+                    "type": "string"
+                },
+                "totalBytes": {
+                    "type": "integer"
                 }
             }
         },

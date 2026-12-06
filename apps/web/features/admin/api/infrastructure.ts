@@ -11,6 +11,7 @@ import type {
   InfraJobEventDTO,
   InfraJobSnapshotResponse,
   InfraOverviewResponse,
+  InfraPullProgressDTO,
   PatchInfraConfigRequest,
   PatchInfraConfigResponse,
   ServiceActionRequest,
@@ -125,6 +126,26 @@ export async function dangerRecreateAdminContainer(
   );
 }
 
+function parseInfraPullProgress(raw: unknown): InfraPullProgressDTO | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const image = readString(raw, "image");
+  const phase = readString(raw, "phase");
+  if (!image || !phase) {
+    return undefined;
+  }
+  return {
+    image,
+    phase,
+    currentBytes: readFiniteNumber(raw, "currentBytes") ?? 0,
+    totalBytes: readFiniteNumber(raw, "totalBytes") ?? 0,
+    layersDone: readFiniteNumber(raw, "layersDone") ?? 0,
+    layersTotal: readFiniteNumber(raw, "layersTotal") ?? 0,
+    percent: readFiniteNumber(raw, "percent") ?? 0,
+  };
+}
+
 function parseInfraJobEvent(raw: string): InfraJobEventDTO | null {
   const parsed = parseJSON(raw);
   if (!isRecord(parsed)) {
@@ -144,6 +165,7 @@ function parseInfraJobEvent(raw: string): InfraJobEventDTO | null {
     message,
     percent: readFiniteNumber(parsed, "percent") ?? 0,
     status,
+    pull: parseInfraPullProgress(parsed.pull),
     timestamp: readString(parsed, "timestamp") ?? new Date().toISOString(),
   };
 }

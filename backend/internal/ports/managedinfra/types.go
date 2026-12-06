@@ -56,13 +56,17 @@ type DaemonInfo struct {
 	ContainersRunning int
 }
 
-// PullProgress 描述单次镜像拉取的流式进度事件。
+// PullProgress 描述单次镜像拉取的流式聚合进度事件。
 type PullProgress struct {
-	Status  string
-	LayerID string
-	Current int64
-	Total   int64
-	Percent int
+	Image       string
+	Phase       string // resolving | downloading | extracting | done
+	Status      string
+	LayerID     string
+	Current     int64
+	Total       int64
+	LayersDone  int
+	LayersTotal int
+	Percent     int
 }
 
 // ContainerInfo 描述已存在容器的运行状态与元数据。

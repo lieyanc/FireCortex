@@ -27,6 +27,17 @@ var (
 	containerCrashLoopGrace = 10 * time.Second
 )
 
+// PullDetail 描述镜像拉取阶段的聚合进度（领域对象，无协议标签）。
+type PullDetail struct {
+	Image        string
+	Phase        string // resolving | downloading | extracting | done
+	CurrentBytes int64
+	TotalBytes   int64
+	LayersDone   int
+	LayersTotal  int
+	Percent      int
+}
+
 // ProgressEvent 描述核心基础设施编排过程中的实时步骤事件（领域对象，无协议标签）。
 type ProgressEvent struct {
 	Step      string
@@ -34,11 +45,108 @@ type ProgressEvent struct {
 	Message   string
 	Percent   int
 	Status    string // running | done | failed
+	Pull      *PullDetail
 	Timestamp time.Time
 }
 
 // ProgressFunc 是进度回调函数签名。
 type ProgressFunc func(ProgressEvent)
+
+func clonePullDetail(in *PullDetail) *PullDetail {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
+func pullDetailFromPort(image string, p managedports.PullProgress) *PullDetail {
+	img := strings.TrimSpace(p.Image)
+	if img == "" {
+		img = strings.TrimSpace(image)
+	}
+	pct := p.Percent
+	if pct < 0 {
+		pct = 0
+	} else if pct > 100 {
+		pct = 100
+	}
+	phase := strings.TrimSpace(p.Phase)
+	if phase == "" {
+		lower := strings.ToLower(strings.TrimSpace(p.Status))
+		switch {
+		case pct >= 100 || strings.Contains(lower, "pull complete") || strings.Contains(lower, "already exists"):
+			phase = "done"
+		case strings.Contains(lower, "extract"):
+			phase = "extracting"
+		case strings.Contains(lower, "download") || p.Total > 0:
+			phase = "downloading"
+		default:
+			phase = "resolving"
+		}
+	}
+	return &PullDetail{
+		Image:        img,
+		Phase:        phase,
+		CurrentBytes: p.Current,
+		TotalBytes:   p.Total,
+		LayersDone:   p.LayersDone,
+		LayersTotal:  p.LayersTotal,
+		Percent:      pct,
+	}
+}
+
+func formatByteSize(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	val := float64(bytes)
+	idx := 0
+	for val >= 1024 && idx < len(units)-1 {
+		val /= 1024
+		idx++
+	}
+	if idx == 0 {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	return fmt.Sprintf("%.1f %s", val, units[idx])
+}
+
+// FormatPullMessage 将结构化拉取进度格式化为简洁的单行日志文案。
+func FormatPullMessage(detail PullDetail) string {
+	var meta []string
+	if detail.TotalBytes > 0 {
+		if detail.Phase == "done" {
+			meta = append(meta, formatByteSize(detail.TotalBytes))
+		} else {
+			meta = append(meta, fmt.Sprintf("%s / %s", formatByteSize(detail.CurrentBytes), formatByteSize(detail.TotalBytes)))
+		}
+	}
+	if detail.LayersTotal > 0 {
+		meta = append(meta, fmt.Sprintf("%d/%d layers", detail.LayersDone, detail.LayersTotal))
+	}
+
+	switch detail.Phase {
+	case "done":
+		if len(meta) > 0 {
+			return fmt.Sprintf("Image %s ready (%s)", detail.Image, strings.Join(meta, ", "))
+		}
+		return fmt.Sprintf("Image %s ready", detail.Image)
+	case "extracting":
+		if len(meta) > 0 {
+			return fmt.Sprintf("Pulling %s — Extracting %d%% (%s)", detail.Image, detail.Percent, strings.Join(meta, ", "))
+		}
+		return fmt.Sprintf("Pulling %s — Extracting %d%%", detail.Image, detail.Percent)
+	case "downloading":
+		if len(meta) > 0 {
+			return fmt.Sprintf("Pulling %s — Downloading %d%% (%s)", detail.Image, detail.Percent, strings.Join(meta, ", "))
+		}
+		return fmt.Sprintf("Pulling %s — Downloading %d%%", detail.Image, detail.Percent)
+	default:
+		return fmt.Sprintf("Pulling %s — Resolving manifest...", detail.Image)
+	}
+}
 
 // GenerateStrongPassword 生成适合 PostgreSQL / Redis 的高强度随机密码。
 func GenerateStrongPassword() (string, error) {
@@ -176,7 +284,7 @@ func EnsurePostgres(
 	pgDatabase string,
 	onProgress ProgressFunc,
 ) error {
-	emit := func(step, msg string, pct int, status string) {
+	emit := func(step, msg string, pct int, status string, pull *PullDetail) {
 		if onProgress != nil {
 			onProgress(ProgressEvent{
 				Step:      step,
@@ -184,19 +292,20 @@ func EnsurePostgres(
 				Message:   msg,
 				Percent:   pct,
 				Status:    status,
+				Pull:      clonePullDetail(pull),
 				Timestamp: time.Now().UTC(),
 			})
 		}
 	}
 
 	if err := client.EnsureNetwork(ctx, spec.Network); err != nil {
-		emit("network", "Failed to create Docker network: "+err.Error(), 0, "failed")
+		emit("network", "Failed to create Docker network: "+err.Error(), 0, "failed", nil)
 		return fmt.Errorf("ensure docker network %q: %w", spec.Network, err)
 	}
 
 	existing, err := client.InspectContainer(ctx, spec.Name)
 	if err != nil {
-		emit("inspect", "Failed to inspect PostgreSQL container: "+err.Error(), 0, "failed")
+		emit("inspect", "Failed to inspect PostgreSQL container: "+err.Error(), 0, "failed", nil)
 		return err
 	}
 
@@ -204,51 +313,64 @@ func EnsurePostgres(
 	case existing == nil:
 		present, inspectErr := client.InspectImage(ctx, spec.Image)
 		if inspectErr != nil {
-			emit("pull", "Failed to inspect PostgreSQL image: "+inspectErr.Error(), 0, "failed")
+			emit("pull", "Failed to inspect PostgreSQL image: "+inspectErr.Error(), 0, "failed", nil)
 			return inspectErr
 		}
 		if !present {
-			emit("pull", fmt.Sprintf("Pulling image %s ...", spec.Image), 5, "running")
+			initialPull := &PullDetail{Image: spec.Image, Phase: "resolving"}
+			emit("pull", FormatPullMessage(*initialPull), 5, "running", initialPull)
+			lastPull := *initialPull
 			if pullErr := client.PullImage(ctx, spec.Image, func(p managedports.PullProgress) {
-				emit("pull", fmt.Sprintf("Pulling %s (%s)", spec.Image, p.Status), p.Percent, "running")
+				detail := pullDetailFromPort(spec.Image, p)
+				lastPull = *detail
+				mappedPct := 5 + (detail.Percent * 70 / 100)
+				emit("pull", FormatPullMessage(*detail), mappedPct, "running", detail)
 			}); pullErr != nil {
-				emit("pull", "Failed to pull PostgreSQL image: "+pullErr.Error(), 0, "failed")
+				emit("pull", "Failed to pull PostgreSQL image: "+pullErr.Error(), 0, "failed", nil)
 				return pullErr
 			}
-			emit("pull", fmt.Sprintf("Image %s ready", spec.Image), 100, "done")
+			lastPull.Phase = "done"
+			lastPull.Percent = 100
+			if lastPull.TotalBytes > 0 {
+				lastPull.CurrentBytes = lastPull.TotalBytes
+			}
+			if lastPull.LayersTotal > 0 {
+				lastPull.LayersDone = lastPull.LayersTotal
+			}
+			emit("pull", FormatPullMessage(lastPull), 75, "done", &lastPull)
 		}
-		emit("create", "Creating and starting PostgreSQL container...", 50, "running")
+		emit("create", "Creating and starting PostgreSQL container...", 80, "running", nil)
 		id, createErr := client.CreateContainer(ctx, spec)
 		if createErr != nil {
-			emit("create", "Failed to create PostgreSQL container: "+createErr.Error(), 0, "failed")
+			emit("create", "Failed to create PostgreSQL container: "+createErr.Error(), 0, "failed", nil)
 			return createErr
 		}
 		if startErr := client.StartContainer(ctx, id); startErr != nil {
-			emit("start", "Failed to start PostgreSQL container: "+startErr.Error(), 0, "failed")
+			emit("start", "Failed to start PostgreSQL container: "+startErr.Error(), 0, "failed", nil)
 			return startErr
 		}
 	case strings.EqualFold(existing.Status, "restarting"):
-		emit("start", "Restarting existing PostgreSQL container...", 50, "running")
+		emit("start", "Restarting existing PostgreSQL container...", 75, "running", nil)
 		if restartErr := client.RestartContainer(ctx, existing.ID, 10); restartErr != nil {
-			emit("start", "Failed to restart PostgreSQL container: "+restartErr.Error(), 0, "failed")
+			emit("start", "Failed to restart PostgreSQL container: "+restartErr.Error(), 0, "failed", nil)
 			return restartErr
 		}
 	case !existing.Running:
-		emit("start", "Starting existing stopped PostgreSQL container...", 50, "running")
+		emit("start", "Starting existing stopped PostgreSQL container...", 75, "running", nil)
 		if startErr := client.StartContainer(ctx, existing.ID); startErr != nil {
-			emit("start", "Failed to start PostgreSQL container: "+startErr.Error(), 0, "failed")
+			emit("start", "Failed to start PostgreSQL container: "+startErr.Error(), 0, "failed", nil)
 			return startErr
 		}
 	default:
-		emit("start", "PostgreSQL container is already running", 80, "running")
+		emit("start", "PostgreSQL container is already running", 80, "running", nil)
 	}
 
-	emit("health", "Waiting for PostgreSQL readiness...", 85, "running")
+	emit("health", "Waiting for PostgreSQL readiness...", 88, "running", nil)
 	if err := waitForPostgresReady(ctx, client, spec.Name, pgUser, pgDatabase, coreReadyTimeout); err != nil {
-		emit("health", "PostgreSQL readiness failed: "+err.Error(), 0, "failed")
+		emit("health", "PostgreSQL readiness failed: "+err.Error(), 0, "failed", nil)
 		return err
 	}
-	emit("health", "PostgreSQL + pgvector is ready", 100, "done")
+	emit("health", "PostgreSQL + pgvector is ready", 100, "done", nil)
 	return nil
 }
 
@@ -260,7 +382,7 @@ func EnsureRedis(
 	password string,
 	onProgress ProgressFunc,
 ) error {
-	emit := func(step, msg string, pct int, status string) {
+	emit := func(step, msg string, pct int, status string, pull *PullDetail) {
 		if onProgress != nil {
 			onProgress(ProgressEvent{
 				Step:      step,
@@ -268,19 +390,20 @@ func EnsureRedis(
 				Message:   msg,
 				Percent:   pct,
 				Status:    status,
+				Pull:      clonePullDetail(pull),
 				Timestamp: time.Now().UTC(),
 			})
 		}
 	}
 
 	if err := client.EnsureNetwork(ctx, spec.Network); err != nil {
-		emit("network", "Failed to create Docker network: "+err.Error(), 0, "failed")
+		emit("network", "Failed to create Docker network: "+err.Error(), 0, "failed", nil)
 		return fmt.Errorf("ensure docker network %q: %w", spec.Network, err)
 	}
 
 	existing, err := client.InspectContainer(ctx, spec.Name)
 	if err != nil {
-		emit("inspect", "Failed to inspect Redis container: "+err.Error(), 0, "failed")
+		emit("inspect", "Failed to inspect Redis container: "+err.Error(), 0, "failed", nil)
 		return err
 	}
 
@@ -288,51 +411,64 @@ func EnsureRedis(
 	case existing == nil:
 		present, inspectErr := client.InspectImage(ctx, spec.Image)
 		if inspectErr != nil {
-			emit("pull", "Failed to inspect Redis image: "+inspectErr.Error(), 0, "failed")
+			emit("pull", "Failed to inspect Redis image: "+inspectErr.Error(), 0, "failed", nil)
 			return inspectErr
 		}
 		if !present {
-			emit("pull", fmt.Sprintf("Pulling image %s ...", spec.Image), 5, "running")
+			initialPull := &PullDetail{Image: spec.Image, Phase: "resolving"}
+			emit("pull", FormatPullMessage(*initialPull), 5, "running", initialPull)
+			lastPull := *initialPull
 			if pullErr := client.PullImage(ctx, spec.Image, func(p managedports.PullProgress) {
-				emit("pull", fmt.Sprintf("Pulling %s (%s)", spec.Image, p.Status), p.Percent, "running")
+				detail := pullDetailFromPort(spec.Image, p)
+				lastPull = *detail
+				mappedPct := 5 + (detail.Percent * 70 / 100)
+				emit("pull", FormatPullMessage(*detail), mappedPct, "running", detail)
 			}); pullErr != nil {
-				emit("pull", "Failed to pull Redis image: "+pullErr.Error(), 0, "failed")
+				emit("pull", "Failed to pull Redis image: "+pullErr.Error(), 0, "failed", nil)
 				return pullErr
 			}
-			emit("pull", fmt.Sprintf("Image %s ready", spec.Image), 100, "done")
+			lastPull.Phase = "done"
+			lastPull.Percent = 100
+			if lastPull.TotalBytes > 0 {
+				lastPull.CurrentBytes = lastPull.TotalBytes
+			}
+			if lastPull.LayersTotal > 0 {
+				lastPull.LayersDone = lastPull.LayersTotal
+			}
+			emit("pull", FormatPullMessage(lastPull), 75, "done", &lastPull)
 		}
-		emit("create", "Creating and starting Redis container...", 50, "running")
+		emit("create", "Creating and starting Redis container...", 80, "running", nil)
 		id, createErr := client.CreateContainer(ctx, spec)
 		if createErr != nil {
-			emit("create", "Failed to create Redis container: "+createErr.Error(), 0, "failed")
+			emit("create", "Failed to create Redis container: "+createErr.Error(), 0, "failed", nil)
 			return createErr
 		}
 		if startErr := client.StartContainer(ctx, id); startErr != nil {
-			emit("start", "Failed to start Redis container: "+startErr.Error(), 0, "failed")
+			emit("start", "Failed to start Redis container: "+startErr.Error(), 0, "failed", nil)
 			return startErr
 		}
 	case strings.EqualFold(existing.Status, "restarting"):
-		emit("start", "Restarting existing Redis container...", 50, "running")
+		emit("start", "Restarting existing Redis container...", 75, "running", nil)
 		if restartErr := client.RestartContainer(ctx, existing.ID, 10); restartErr != nil {
-			emit("start", "Failed to restart Redis container: "+restartErr.Error(), 0, "failed")
+			emit("start", "Failed to restart Redis container: "+restartErr.Error(), 0, "failed", nil)
 			return restartErr
 		}
 	case !existing.Running:
-		emit("start", "Starting existing stopped Redis container...", 50, "running")
+		emit("start", "Starting existing stopped Redis container...", 75, "running", nil)
 		if startErr := client.StartContainer(ctx, existing.ID); startErr != nil {
-			emit("start", "Failed to start Redis container: "+startErr.Error(), 0, "failed")
+			emit("start", "Failed to start Redis container: "+startErr.Error(), 0, "failed", nil)
 			return startErr
 		}
 	default:
-		emit("start", "Redis container is already running", 80, "running")
+		emit("start", "Redis container is already running", 80, "running", nil)
 	}
 
-	emit("health", "Waiting for Redis readiness...", 85, "running")
+	emit("health", "Waiting for Redis readiness...", 88, "running", nil)
 	if err := waitForRedisReady(ctx, client, spec.Name, password, coreReadyTimeout); err != nil {
-		emit("health", "Redis readiness failed: "+err.Error(), 0, "failed")
+		emit("health", "Redis readiness failed: "+err.Error(), 0, "failed", nil)
 		return err
 	}
-	emit("health", "Redis cache service is ready", 100, "done")
+	emit("health", "Redis cache service is ready", 100, "done", nil)
 	return nil
 }
 
@@ -531,9 +667,20 @@ func EnsureStartupCoreServices(ctx context.Context, cfg config.Config, hostOps m
 		RegistryMirror: cfg.ManagedRegistryMirror,
 	}
 
+	var lastLoggedPullService, lastLoggedPullPhase string
+	lastLoggedPullPct := -20
 	onLog := func(evt ProgressEvent) {
 		if log == nil {
 			return
+		}
+		if evt.Pull != nil && evt.Status == "running" {
+			samePull := evt.Service == lastLoggedPullService && evt.Pull.Phase == lastLoggedPullPhase
+			if samePull && evt.Pull.Percent-lastLoggedPullPct < 20 {
+				return
+			}
+			lastLoggedPullService = evt.Service
+			lastLoggedPullPhase = evt.Pull.Phase
+			lastLoggedPullPct = evt.Pull.Percent
 		}
 		log.Info("managed_core_service",
 			zap.String("service", evt.Service),

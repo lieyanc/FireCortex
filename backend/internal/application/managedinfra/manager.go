@@ -82,6 +82,7 @@ type JobEvent struct {
 	Message   string
 	Percent   int
 	Status    string // running | done | failed
+	Pull      *PullDetail
 	Timestamp time.Time
 }
 
@@ -603,14 +604,27 @@ func (m *Manager) runCoreServiceAction(
 			}
 		}
 		spec := m.buildCoreSpec(cfg, serviceID)
-		m.emitJobEvent(jobID, action, serviceID, "pull", "Pulling image "+spec.Image+"...", 25, "running")
+		initialPull := &PullDetail{Image: spec.Image, Phase: "resolving"}
+		m.emitJobEventWithPull(jobID, action, serviceID, "pull", FormatPullMessage(*initialPull), 25, "running", initialPull)
+		lastPull := *initialPull
 		if err := client.PullImage(ctx, spec.Image, func(p managedports.PullProgress) {
-			pct := 25 + (p.Percent * 45 / 100)
-			m.emitJobEvent(jobID, action, serviceID, "pull", fmt.Sprintf("Pulling %s (%s)", spec.Image, p.Status), pct, "running")
+			detail := pullDetailFromPort(spec.Image, p)
+			lastPull = *detail
+			pct := 25 + (detail.Percent * 45 / 100)
+			m.emitJobEventWithPull(jobID, action, serviceID, "pull", FormatPullMessage(*detail), pct, "running", detail)
 		}); err != nil {
 			m.failJob(jobID, action, serviceID, "pull", err)
 			return
 		}
+		lastPull.Phase = "done"
+		lastPull.Percent = 100
+		if lastPull.TotalBytes > 0 {
+			lastPull.CurrentBytes = lastPull.TotalBytes
+		}
+		if lastPull.LayersTotal > 0 {
+			lastPull.LayersDone = lastPull.LayersTotal
+		}
+		m.emitJobEventWithPull(jobID, action, serviceID, "pull", FormatPullMessage(lastPull), 70, "done", &lastPull)
 		m.emitJobEvent(jobID, action, serviceID, "recreate", "Recreating container while preserving host data directory...", 75, "running")
 		_ = client.StopContainer(ctx, containerName, 20)
 		_ = client.RemoveContainer(ctx, containerName, true)
@@ -696,15 +710,27 @@ func (m *Manager) runSidecarServiceAction(
 			needPull = !present
 		}
 		if needPull {
-			m.emitJobEvent(jobID, action, tpl.id, "pull", "Pulling "+spec.Image+"...", 10, "running")
+			initialPull := &PullDetail{Image: spec.Image, Phase: "resolving"}
+			m.emitJobEventWithPull(jobID, action, tpl.id, "pull", FormatPullMessage(*initialPull), 10, "running", initialPull)
+			lastPull := *initialPull
 			if err := client.PullImage(ctx, spec.Image, func(p managedports.PullProgress) {
-				pct := 10 + (p.Percent * 60 / 100)
-				m.emitJobEvent(jobID, action, tpl.id, "pull", fmt.Sprintf("Pulling %s (%s)", spec.Image, p.Status), pct, "running")
+				detail := pullDetailFromPort(spec.Image, p)
+				lastPull = *detail
+				pct := 10 + (detail.Percent * 60 / 100)
+				m.emitJobEventWithPull(jobID, action, tpl.id, "pull", FormatPullMessage(*detail), pct, "running", detail)
 			}); err != nil {
 				m.failJob(jobID, action, tpl.id, "pull", err)
 				return
 			}
-			m.emitJobEvent(jobID, action, tpl.id, "pull", "Image ready", 70, "done")
+			lastPull.Phase = "done"
+			lastPull.Percent = 100
+			if lastPull.TotalBytes > 0 {
+				lastPull.CurrentBytes = lastPull.TotalBytes
+			}
+			if lastPull.LayersTotal > 0 {
+				lastPull.LayersDone = lastPull.LayersTotal
+			}
+			m.emitJobEventWithPull(jobID, action, tpl.id, "pull", FormatPullMessage(lastPull), 70, "done", &lastPull)
 		}
 
 		existing, err := client.InspectContainer(ctx, tpl.containerName)
@@ -932,6 +958,15 @@ func (m *Manager) ReadComposeYAML() (string, error) {
 	return m.hostOps.ReadComposeFile(cfg.EffectiveManagedDataDir())
 }
 
+func cloneJobEvents(in []JobEvent) []JobEvent {
+	out := make([]JobEvent, len(in))
+	for i, evt := range in {
+		evt.Pull = clonePullDetail(evt.Pull)
+		out[i] = evt
+	}
+	return out
+}
+
 // GetJob 返回指定异步任务的最新快照。
 func (m *Manager) GetJob(jobID string) (JobSnapshot, bool) {
 	m.mu.Lock()
@@ -941,7 +976,7 @@ func (m *Manager) GetJob(jobID string) (JobSnapshot, bool) {
 		return JobSnapshot{}, false
 	}
 	copied := *snap
-	copied.Events = append([]JobEvent(nil), snap.Events...)
+	copied.Events = cloneJobEvents(snap.Events)
 	return copied, true
 }
 
@@ -953,15 +988,15 @@ func (m *Manager) SubscribeJob(ctx context.Context, jobID string) (<-chan JobEve
 		m.mu.Unlock()
 		return nil, nil, false
 	}
-	history := append([]JobEvent(nil), snap.Events...)
-	ch := make(chan JobEvent, 64)
+	history := cloneJobEvents(snap.Events)
+	ch := make(chan JobEvent, 128)
 	if m.subscribers[jobID] == nil {
 		m.subscribers[jobID] = map[chan JobEvent]struct{}{}
 	}
 	m.subscribers[jobID][ch] = struct{}{}
 	m.mu.Unlock()
 
-	out := make(chan JobEvent, 64)
+	out := make(chan JobEvent, 128)
 	go func() {
 		defer close(out)
 		for _, evt := range history {
@@ -1016,6 +1051,10 @@ func (m *Manager) createJob(action, serviceID string) string {
 }
 
 func (m *Manager) emitJobEvent(jobID, action, serviceID, step, msg string, pct int, status string) {
+	m.emitJobEventWithPull(jobID, action, serviceID, step, msg, pct, status, nil)
+}
+
+func (m *Manager) emitJobEventWithPull(jobID, action, serviceID, step, msg string, pct int, status string, pull *PullDetail) {
 	evt := JobEvent{
 		JobID:     jobID,
 		Action:    action,
@@ -1024,15 +1063,28 @@ func (m *Manager) emitJobEvent(jobID, action, serviceID, step, msg string, pct i
 		Message:   msg,
 		Percent:   pct,
 		Status:    status,
+		Pull:      clonePullDetail(pull),
 		Timestamp: time.Now().UTC(),
 	}
 	m.mu.Lock()
 	if snap, ok := m.jobs[jobID]; ok {
-		snap.Events = append(snap.Events, evt)
+		replaced := false
+		if evt.Pull != nil && len(snap.Events) > 0 {
+			last := &snap.Events[len(snap.Events)-1]
+			if last.Pull != nil && last.Step == evt.Step && last.ServiceID == evt.ServiceID && last.Pull.Image == evt.Pull.Image {
+				*last = evt
+				replaced = true
+			}
+		}
+		if !replaced {
+			snap.Events = append(snap.Events, evt)
+		}
 	}
 	for ch := range m.subscribers[jobID] {
+		delivered := evt
+		delivered.Pull = clonePullDetail(evt.Pull)
 		select {
-		case ch <- evt:
+		case ch <- delivered:
 		default:
 		}
 	}

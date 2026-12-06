@@ -43,6 +43,24 @@ function readErr(error: unknown): string {
   return "Request failed";
 }
 
+function mergeInfraJobEvent(prev: InfraJobEventDTO[], evt: InfraJobEventDTO): InfraJobEventDTO[] {
+  if (evt.pull) {
+    const targetImage = evt.pull.image;
+    for (let i = prev.length - 1; i >= 0; i--) {
+      const item = prev[i];
+      if (item.pull && item.step === evt.step && item.serviceID === evt.serviceID && item.pull.image === targetImage) {
+        const next = [...prev];
+        next[i] = evt;
+        return next;
+      }
+    }
+  }
+  const exists = prev.some(
+    (item) => item.timestamp === evt.timestamp && item.step === evt.step && item.message === evt.message,
+  );
+  return exists ? prev : [...prev, evt];
+}
+
 export function useAdminInfrastructure() {
   const { accessToken, user } = useAuthSession();
   const isSuperAdmin = user?.role === "superadmin";
@@ -133,12 +151,7 @@ export function useAdminInfrastructure() {
         accessToken,
         snap.jobID,
         (evt) => {
-          setJobEvents((prev) => {
-            const exists = prev.some(
-              (item) => item.timestamp === evt.timestamp && item.step === evt.step && item.message === evt.message,
-            );
-            return exists ? prev : [...prev, evt];
-          });
+          setJobEvents((prev) => mergeInfraJobEvent(prev, evt));
           if (evt.status === "failed") {
             setActiveJob((prev) => (prev ? { ...prev, state: "failed", error: evt.message } : prev));
             toast.error(evt.message);

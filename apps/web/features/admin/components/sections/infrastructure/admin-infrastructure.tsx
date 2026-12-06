@@ -2,7 +2,6 @@
 
 import type { ManagedServiceDTO } from "@firecortex/api-contract";
 import {
-  CheckCircle2,
   Container,
   DownloadCloud,
   FileCode2,
@@ -13,7 +12,6 @@ import {
   ScrollText,
   ShieldAlert,
   Square,
-  XCircle,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,6 +26,7 @@ import { SettingsPage } from "@/shared/components/settings-layout";
 import { InfrastructureBackupsPanel } from "./infrastructure-backups-panel";
 import { InfrastructureConfigPanel } from "./infrastructure-config-panel";
 import { InfrastructureDangerPanel } from "./infrastructure-danger-panel";
+import { InfrastructureJobProgress } from "./infrastructure-job-progress";
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "-";
@@ -91,7 +90,6 @@ export function AdminInfrastructurePage() {
 
   const coreServices = infra.overview?.services.filter((s) => s.category === "core") ?? [];
   const optionalServices = infra.overview?.services.filter((s) => s.category === "optional") ?? [];
-  const latestPct = infra.jobEvents.reduce((max, evt) => Math.max(max, evt.percent), 0);
 
   const renderServiceCard = (svc: ManagedServiceDTO) => (
     <Card key={svc.id} className="flex flex-col justify-between">
@@ -250,55 +248,7 @@ export function AdminInfrastructurePage() {
         ) : null}
 
         {/* Live Async Job Progress Banner */}
-        {infra.activeJob ? (
-          <Card className="border-primary/40 bg-primary/5">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm">
-                {infra.activeJob.state === "running" ? (
-                  <Loader2 className="size-4 animate-spin text-primary" />
-                ) : infra.activeJob.state === "done" ? (
-                  <CheckCircle2 className="size-4 text-emerald-500" />
-                ) : (
-                  <XCircle className="size-4 text-destructive" />
-                )}
-                {infra.activeJob.state === "running"
-                  ? t("services.jobRunning", {
-                      action: infra.activeJob.action,
-                      service: infra.activeJob.serviceID,
-                    })
-                  : infra.activeJob.state === "done"
-                    ? t("services.jobDone")
-                    : t("services.jobFailed")}
-                <span className="ml-auto font-mono text-xs">{latestPct}%</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn(
-                    "h-full transition-all duration-300",
-                    infra.activeJob.state === "failed"
-                      ? "bg-destructive"
-                      : infra.activeJob.state === "done"
-                        ? "bg-emerald-500"
-                        : "bg-primary",
-                  )}
-                  style={{ width: `${infra.activeJob.state === "done" ? 100 : latestPct}%` }}
-                />
-              </div>
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded border bg-background/80 p-2 font-mono text-[11px]">
-                {infra.jobEvents.map((evt, idx) => (
-                  <div
-                    key={`${evt.timestamp}-${idx}`}
-                    className={cn(evt.status === "failed" && "text-destructive")}
-                  >
-                    [{evt.step}] {evt.message}
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        ) : null}
+        {infra.activeJob ? <InfrastructureJobProgress job={infra.activeJob} events={infra.jobEvents} /> : null}
 
         <Tabs defaultValue="services" className="space-y-4">
           <TabsList className="grid w-full grid-cols-4">

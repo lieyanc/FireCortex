@@ -110,11 +110,42 @@
     "doneTitle": "Initialization Complete — Restarting",
     "doneDesc": "FireCortex wrote config.json and docker-compose.yml and triggered an in-place restart. Waiting for the server to come online...",
     "failedTitle": "Initialization Failed",
+    "preparing": "Preparing initialization job...",
     "composeSaved": "Compose file persisted",
     "configSaved": "Config file persisted",
     "waitingReady": "Waiting for FireCortex server to become ready...",
     "goLogin": "Go to Sign In",
-    "backToEdit": "Back to Configuration"
+    "backToEdit": "Back to Configuration",
+    "statusPending": "Pending",
+    "statusRunning": "Running",
+    "statusDone": "Done",
+    "statusFailed": "Failed",
+    "showLogs": "Show detailed logs ({count})",
+    "hideLogs": "Hide detailed logs ({count})",
+    "stages": {
+      "preflight": "Environment check & managed directories",
+      "postgres": "PostgreSQL + pgvector database",
+      "postgresExternal": "Verify external PostgreSQL",
+      "redis": "Redis cache service",
+      "redisMemory": "In-process memory cache",
+      "compose": "Sync docker-compose.yml & .env",
+      "migrate": "Database migrations & superadmin",
+      "config": "Write config.json",
+      "restart": "Smooth restart into FireCortex"
+    },
+    "substeps": {
+      "prepare": "Preparing",
+      "pull": "Pulling image",
+      "start": "Starting container",
+      "health": "Health check"
+    },
+    "pull": {
+      "resolving": "Resolving manifest",
+      "downloading": "Downloading",
+      "extracting": "Extracting",
+      "done": "Ready",
+      "layers": "{done}/{total} layers"
+    }
   },
   "actions": {
     "prev": "Back",

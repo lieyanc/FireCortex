@@ -183,15 +183,28 @@ type ApplyRequest struct {
 	AdminPassword    string `json:"adminPassword"`
 }
 
+// PullProgressDTO 描述镜像拉取阶段的实时聚合进度。
+type PullProgressDTO struct {
+	Image        string `json:"image"`
+	Phase        string `json:"phase"` // resolving | downloading | extracting | done
+	CurrentBytes int64  `json:"currentBytes"`
+	TotalBytes   int64  `json:"totalBytes"`
+	LayersDone   int    `json:"layersDone"`
+	LayersTotal  int    `json:"layersTotal"`
+	Percent      int    `json:"percent"`
+}
+
 // JobEventResponse 描述初始化异步进度事件。
 type JobEventResponse struct {
-	JobID     string    `json:"jobID"`
-	Step      string    `json:"step"`
-	Service   string    `json:"service,omitempty"`
-	Message   string    `json:"message"`
-	Percent   int       `json:"percent"`
-	Status    string    `json:"status"`
-	Timestamp time.Time `json:"timestamp"`
+	JobID     string           `json:"jobID"`
+	Step      string           `json:"step"`
+	Service   string           `json:"service,omitempty"`
+	Substep   string           `json:"substep,omitempty"`
+	Message   string           `json:"message"`
+	Percent   int              `json:"percent"`
+	Status    string           `json:"status"`
+	Pull      *PullProgressDTO `json:"pull,omitempty"`
+	Timestamp time.Time        `json:"timestamp"`
 }
 
 // JobSnapshotResponse 描述异步初始化任务的完整快照。
@@ -283,13 +296,27 @@ func toTestExternalResponse(in appsetup.TestExternalResult) TestExternalResponse
 }
 
 func toJobEventResponse(evt appsetup.JobEvent) JobEventResponse {
+	var pull *PullProgressDTO
+	if evt.Pull != nil {
+		pull = &PullProgressDTO{
+			Image:        evt.Pull.Image,
+			Phase:        evt.Pull.Phase,
+			CurrentBytes: evt.Pull.CurrentBytes,
+			TotalBytes:   evt.Pull.TotalBytes,
+			LayersDone:   evt.Pull.LayersDone,
+			LayersTotal:  evt.Pull.LayersTotal,
+			Percent:      evt.Pull.Percent,
+		}
+	}
 	return JobEventResponse{
 		JobID:     evt.JobID,
 		Step:      evt.Step,
 		Service:   evt.Service,
+		Substep:   evt.Substep,
 		Message:   evt.Message,
 		Percent:   evt.Percent,
 		Status:    evt.Status,
+		Pull:      pull,
 		Timestamp: evt.Timestamp,
 	}
 }

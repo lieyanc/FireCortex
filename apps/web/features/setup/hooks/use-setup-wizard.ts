@@ -127,6 +127,34 @@ function mergeDefaultsIntoForm(prev: SetupFormState, defaults: SetupDefaultsDTO)
   };
 }
 
+function mergeSetupEvent(prev: JobEventResponse[], evt: JobEventResponse): JobEventResponse[] {
+  if (evt.pull) {
+    const targetImage = evt.pull.image;
+    for (let i = prev.length - 1; i >= 0; i--) {
+      const item = prev[i];
+      if (
+        item.pull &&
+        item.step === evt.step &&
+        item.service === evt.service &&
+        item.substep === evt.substep &&
+        item.pull.image === targetImage
+      ) {
+        const next = [...prev];
+        next[i] = evt;
+        return next;
+      }
+    }
+  }
+  const exists = prev.some(
+    (item) =>
+      item.timestamp === evt.timestamp &&
+      item.step === evt.step &&
+      item.substep === evt.substep &&
+      item.message === evt.message,
+  );
+  return exists ? prev : [...prev, evt];
+}
+
 export function useSetupWizard() {
   const [loading, setLoading] = React.useState(true);
   const [alreadyInitialized, setAlreadyInitialized] = React.useState(false);
@@ -181,12 +209,7 @@ export function useSetupWizard() {
     sseCleanupRef.current?.();
     sseCleanupRef.current = subscribeSetupEvents(
       (evt) => {
-        setEvents((prev) => {
-          const exists = prev.some(
-            (item) => item.timestamp === evt.timestamp && item.step === evt.step && item.message === evt.message,
-          );
-          return exists ? prev : [...prev, evt];
-        });
+        setEvents((prev) => mergeSetupEvent(prev, evt));
         if (evt.status === "failed") {
           void getSetupJob()
             .then((snap) => setJob(snap))

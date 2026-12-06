@@ -2268,6 +2268,7 @@ export interface InfraJobEventDTO {
   jobID: string;
   message: string;
   percent: number;
+  pull?: InfraPullProgressDTO;
   serviceID: string;
   status: string;
   step: string;
@@ -2305,6 +2306,17 @@ export interface InfraOverviewResponseDoc {
   errorMsg: string;
 }
 
+export interface InfraPullProgressDTO {
+  currentBytes: number;
+  image: string;
+  layersDone: number;
+  layersTotal: number;
+  percent: number;
+  /** resolving | downloading | extracting | done */
+  phase: string;
+  totalBytes: number;
+}
+
 export interface InspectDirRequest {
   backupDir: string;
   dataDir: string;
@@ -2321,9 +2333,11 @@ export interface JobEventResponse {
   jobID: string;
   message: string;
   percent: number;
+  pull?: PullProgressDTO;
   service?: string;
   status: string;
   step: string;
+  substep?: string;
   timestamp: string;
 }
 
@@ -4247,6 +4261,17 @@ export interface PublicSharedMessageResponse {
   tokenUsage: number;
   updatedAt: string;
   upstreamModelName: string;
+}
+
+export interface PullProgressDTO {
+  currentBytes: number;
+  image: string;
+  layersDone: number;
+  layersTotal: number;
+  percent: number;
+  /** resolving | downloading | extracting | done */
+  phase: string;
+  totalBytes: number;
 }
 
 export interface RedeemCodeRequest {

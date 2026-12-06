@@ -39,7 +39,16 @@
     "memory": "内存",
     "jobRunning": "正在执行 {action}（{service}）",
     "jobDone": "任务执行完成",
-    "jobFailed": "任务执行失败"
+    "jobFailed": "任务执行失败",
+    "showJobLogs": "查看详细日志 ({count})",
+    "hideJobLogs": "收起详细日志 ({count})",
+    "pull": {
+      "resolving": "解析镜像清单",
+      "downloading": "下载中",
+      "extracting": "解压中",
+      "done": "已就绪",
+      "layers": "{done}/{total} 层"
+    }
   },
   "backups": {
     "title": "PostgreSQL 逻辑备份",

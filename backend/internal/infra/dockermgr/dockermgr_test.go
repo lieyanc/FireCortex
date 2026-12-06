@@ -589,3 +589,73 @@ func TestExecWithStdinOverTLS(t *testing.T) {
 		t.Fatalf("unexpected input %q", got)
 	}
 }
+
+func TestPullImageAggregatesLayersMonotonicallyWithoutTagHeaderPollution(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/images/create", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		lines := []string{
+			`{"status":"Pulling from library/redis","id":"7-alpine"}`,
+			`{"status":"Pulling fs layer","id":"layer1"}`,
+			`{"status":"Pulling fs layer","id":"layer2"}`,
+			`{"status":"Downloading","id":"layer1","progressDetail":{"current":50,"total":100}}`,
+			`{"status":"Downloading","id":"layer2","progressDetail":{"current":100,"total":300}}`,
+			`{"status":"Download complete","id":"layer1"}`,
+			`{"status":"Extracting","id":"layer1","progressDetail":{"current":25,"total":100}}`,
+			`{"status":"Downloading","id":"layer2","progressDetail":{"current":300,"total":300}}`,
+			`{"status":"Download complete","id":"layer2"}`,
+			`{"status":"Pull complete","id":"layer1"}`,
+			`{"status":"Extracting","id":"layer2","progressDetail":{"current":150,"total":300}}`,
+			`{"status":"Pull complete","id":"layer2"}`,
+			`{"status":"Digest: sha256:deadbeef"}`,
+			`{"status":"Status: Downloaded newer image for redis:7-alpine"}`,
+		}
+		for _, line := range lines {
+			_, _ = w.Write([]byte(line + "\n"))
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	client, err := NewClient(srv.URL)
+	if err != nil {
+		t.Fatalf("NewClient failed: %v", err)
+	}
+
+	var events []PullProgress
+	if err := client.PullImage(context.Background(), "redis:7-alpine", func(p PullProgress) {
+		events = append(events, p)
+	}); err != nil {
+		t.Fatalf("PullImage failed: %v", err)
+	}
+	if len(events) == 0 {
+		t.Fatal("expected pull progress events")
+	}
+
+	prevPct := -1
+	sawDownloading := false
+	sawExtracting := false
+	for _, evt := range events {
+		if evt.Percent < prevPct {
+			t.Fatalf("pull percent regressed from %d to %d (%+v)", prevPct, evt.Percent, evt)
+		}
+		prevPct = evt.Percent
+		if evt.LayersTotal > 2 {
+			t.Fatalf("tag header leaked into layer count: got LayersTotal=%d (%+v)", evt.LayersTotal, evt)
+		}
+		if evt.Phase == "downloading" {
+			sawDownloading = true
+		}
+		if evt.Phase == "extracting" {
+			sawExtracting = true
+		}
+	}
+	if !sawDownloading || !sawExtracting {
+		t.Fatalf("expected both downloading and extracting phases, got %+v", events)
+	}
+
+	last := events[len(events)-1]
+	if last.Phase != "done" || last.Percent != 100 || last.LayersDone != 2 || last.LayersTotal != 2 || last.Current != 400 || last.Total != 400 {
+		t.Fatalf("unexpected final pull snapshot: %+v", last)
+	}
+}

@@ -33,7 +33,36 @@ func (s *stubDockerClient) PullImage(_ context.Context, img string, onProgress f
 	}
 	s.images[img] = true
 	if onProgress != nil {
-		onProgress(managedports.PullProgress{Status: "Pull complete", Percent: 100})
+		onProgress(managedports.PullProgress{
+			Image:       img,
+			Phase:       "downloading",
+			Status:      "Downloading",
+			Current:     50 * 1024 * 1024,
+			Total:       100 * 1024 * 1024,
+			LayersDone:  1,
+			LayersTotal: 3,
+			Percent:     40,
+		})
+		onProgress(managedports.PullProgress{
+			Image:       img,
+			Phase:       "extracting",
+			Status:      "Extracting",
+			Current:     100 * 1024 * 1024,
+			Total:       100 * 1024 * 1024,
+			LayersDone:  2,
+			LayersTotal: 3,
+			Percent:     88,
+		})
+		onProgress(managedports.PullProgress{
+			Image:       img,
+			Phase:       "done",
+			Status:      "Pull complete",
+			Current:     100 * 1024 * 1024,
+			Total:       100 * 1024 * 1024,
+			LayersDone:  3,
+			LayersTotal: 3,
+			Percent:     100,
+		})
 	}
 	return nil
 }
@@ -172,6 +201,24 @@ func TestSetupServiceTokenAndApplyManagedFlow(t *testing.T) {
 	finalJob := svc.CurrentJob()
 	if finalJob.State != "done" || finalJob.ComposePath == "" {
 		t.Fatalf("unexpected final job: %+v", finalJob)
+	}
+	// Pull ticks for each image should coalesce in-place into a single history event per image.
+	pullEventsByStep := map[string]int{}
+	prevPct := 0
+	for _, evt := range finalJob.Events {
+		if evt.Percent < prevPct {
+			t.Fatalf("setup job percent regressed from %d to %d at %+v", prevPct, evt.Percent, evt)
+		}
+		prevPct = evt.Percent
+		if evt.Pull != nil {
+			pullEventsByStep[evt.Step]++
+			if evt.Substep != "pull" || evt.Pull.Phase != "done" || evt.Pull.Percent != 100 || evt.Pull.LayersTotal != 3 {
+				t.Fatalf("unexpected coalesced pull event: %+v (pull=%+v)", evt, evt.Pull)
+			}
+		}
+	}
+	if pullEventsByStep["postgres"] != 1 || pullEventsByStep["redis"] != 1 {
+		t.Fatalf("expected 1 coalesced pull event per service, got %+v", pullEventsByStep)
 	}
 	if _, err := os.Stat(cfgPath); err != nil {
 		t.Fatalf("expected config.json to be written: %v", err)

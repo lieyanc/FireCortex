@@ -158,9 +158,11 @@ type JobEvent struct {
 	JobID     string
 	Step      string
 	Service   string
+	Substep   string
 	Message   string
 	Percent   int
 	Status    string // running | done | failed
+	Pull      *managedinfra.PullDetail
 	Timestamp time.Time
 }
 
@@ -426,24 +428,41 @@ func (s *Service) TestExternal(ctx context.Context, input TestExternalInput) Tes
 	return res
 }
 
+func cloneSetupPull(in *managedinfra.PullDetail) *managedinfra.PullDetail {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
+func cloneSetupEvents(in []JobEvent) []JobEvent {
+	out := make([]JobEvent, len(in))
+	for i, evt := range in {
+		evt.Pull = cloneSetupPull(evt.Pull)
+		out[i] = evt
+	}
+	return out
+}
+
 // CurrentJob 返回当前初始化任务的快照（供刷新重连的客户端查询）。
 func (s *Service) CurrentJob() JobSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	copied := s.job
-	copied.Events = append([]JobEvent(nil), s.job.Events...)
+	copied.Events = cloneSetupEvents(s.job.Events)
 	return copied
 }
 
 // SubscribeJob 订阅实时初始化事件，先回放当前任务的历史事件再持续推送增量事件。
 func (s *Service) SubscribeJob(ctx context.Context) (<-chan JobEvent, func()) {
-	ch := make(chan JobEvent, 64)
+	ch := make(chan JobEvent, 128)
 	s.mu.Lock()
-	history := append([]JobEvent(nil), s.job.Events...)
+	history := cloneSetupEvents(s.job.Events)
 	s.subscribers[ch] = struct{}{}
 	s.mu.Unlock()
 
-	out := make(chan JobEvent, 64)
+	out := make(chan JobEvent, 128)
 	go func() {
 		defer close(out)
 		for _, evt := range history {
@@ -625,25 +644,47 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	defer cancel()
 
-	emit := func(step, service, msg string, pct int, status string) {
+	emitProgress := func(step, service, substep, msg string, pct int, status string, pull *managedinfra.PullDetail) {
 		evt := JobEvent{
 			JobID:     jobID,
 			Step:      step,
 			Service:   service,
+			Substep:   substep,
 			Message:   msg,
 			Percent:   pct,
 			Status:    status,
+			Pull:      cloneSetupPull(pull),
 			Timestamp: time.Now().UTC(),
 		}
 		s.mu.Lock()
-		s.job.Events = append(s.job.Events, evt)
+		replaced := false
+		if evt.Pull != nil && len(s.job.Events) > 0 {
+			last := &s.job.Events[len(s.job.Events)-1]
+			if last.Pull != nil &&
+				last.Step == evt.Step &&
+				last.Service == evt.Service &&
+				last.Substep == evt.Substep &&
+				last.Pull.Image == evt.Pull.Image {
+				*last = evt
+				replaced = true
+			}
+		}
+		if !replaced {
+			s.job.Events = append(s.job.Events, evt)
+		}
 		for ch := range s.subscribers {
+			delivered := evt
+			delivered.Pull = cloneSetupPull(evt.Pull)
 			select {
-			case ch <- evt:
+			case ch <- delivered:
 			default:
 			}
 		}
 		s.mu.Unlock()
+	}
+
+	emit := func(step, service, msg string, pct int, status string) {
+		emitProgress(step, service, "", msg, pct, status, nil)
 	}
 
 	fail := func(step, service string, err error) {
@@ -661,7 +702,7 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 	var existingEnv map[string]string
 
 	if usesDocker {
-		emit("preflight", "", "Checking Docker Engine and preparing managed directories...", 5, "running")
+		emit("preflight", "", "Checking Docker Engine and preparing managed directories...", 4, "running")
 		client, err := s.hostOps.NewDockerClient(input.DockerHost)
 		if err != nil {
 			fail("preflight", "", fmt.Errorf("init docker client: %w", err))
@@ -679,7 +720,7 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 			fail("preflight", "", fmt.Errorf("prepare managed directories: %w", err))
 			return
 		}
-		emit("preflight", "", "Managed directories and marker file ready", 10, "done")
+		emit("preflight", "", "Managed directories and marker file ready", 8, "done")
 	}
 
 	composeState := managedports.ComposeState{
@@ -711,8 +752,12 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 			MemoryLimitMB:  input.PostgresMemoryLimitMB,
 		}
 		if err := managedinfra.EnsurePostgres(ctx, dockerClient, s.hostOps.PostgresSpec(pgCfg), pgUser, pgDB, func(evt managedinfra.ProgressEvent) {
-			mappedPct := 10 + (evt.Percent * 35 / 100)
-			emit("postgres", managedports.CoreServicePostgres, evt.Message, mappedPct, evt.Status)
+			mappedPct := 8 + (evt.Percent * 40 / 100)
+			stepStatus := evt.Status
+			if stepStatus == "done" && evt.Step != "health" {
+				stepStatus = "running"
+			}
+			emitProgress("postgres", managedports.CoreServicePostgres, evt.Step, evt.Message, mappedPct, stepStatus, evt.Pull)
 		}); err != nil {
 			fail("postgres", managedports.CoreServicePostgres, err)
 			return
@@ -720,7 +765,7 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 		composeState.Postgres = &pgCfg
 		pgDSN = managedinfra.BuildPostgresDSN("127.0.0.1", input.PostgresPort, pgUser, pgPass, pgDB)
 	} else {
-		emit("postgres", managedports.CoreServicePostgres, "Verifying external PostgreSQL connection...", 25, "running")
+		emit("postgres", managedports.CoreServicePostgres, "Verifying external PostgreSQL connection...", 24, "running")
 		pgDSN = strings.TrimSpace(input.ExternalPostgresDSN)
 		probe, err := s.infra.ProbePostgres(ctx, pgDSN)
 		if err != nil {
@@ -730,7 +775,7 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 		if !probe.VectorInstalled && !probe.VectorAvailable {
 			emit("postgres", managedports.CoreServicePostgres, "Warning: pgvector extension not detected; semantic search will be limited", 40, "running")
 		}
-		emit("postgres", managedports.CoreServicePostgres, "External PostgreSQL verified", 45, "done")
+		emit("postgres", managedports.CoreServicePostgres, "External PostgreSQL verified", 48, "done")
 	}
 
 	// 2. Redis / Cache
@@ -757,15 +802,19 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 			MemoryLimitMB:  input.RedisMemoryLimitMB,
 		}
 		if err := managedinfra.EnsureRedis(ctx, dockerClient, s.hostOps.RedisSpec(rdCfg), redisPass, func(evt managedinfra.ProgressEvent) {
-			mappedPct := 45 + (evt.Percent * 20 / 100)
-			emit("redis", managedports.CoreServiceRedis, evt.Message, mappedPct, evt.Status)
+			mappedPct := 48 + (evt.Percent * 26 / 100)
+			stepStatus := evt.Status
+			if stepStatus == "done" && evt.Step != "health" {
+				stepStatus = "running"
+			}
+			emitProgress("redis", managedports.CoreServiceRedis, evt.Step, evt.Message, mappedPct, stepStatus, evt.Pull)
 		}); err != nil {
 			fail("redis", managedports.CoreServiceRedis, err)
 			return
 		}
 		composeState.Redis = &rdCfg
 	case "external_redis":
-		emit("redis", managedports.CoreServiceRedis, "Verifying external Redis connection...", 55, "running")
+		emit("redis", managedports.CoreServiceRedis, "Verifying external Redis connection...", 60, "running")
 		cacheDriver = "redis"
 		redisAddr = strings.TrimSpace(input.ExternalRedisAddr)
 		redisUser = strings.TrimSpace(input.ExternalRedisUser)
@@ -784,23 +833,23 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 			fail("redis", managedports.CoreServiceRedis, fmt.Errorf("external redis connection failed: %w", err))
 			return
 		}
-		emit("redis", managedports.CoreServiceRedis, "External Redis verified", 65, "done")
+		emit("redis", managedports.CoreServiceRedis, "External Redis verified", 74, "done")
 	default:
 		cacheDriver = "memory"
-		emit("redis", "", "Using built-in in-process memory cache", 65, "done")
+		emit("redis", "", "Using built-in in-process memory cache", 74, "done")
 	}
 
 	// 3. 落盘 docker-compose.yml & .env（0600）
 	var composePath string
 	if usesDocker && input.ComposeSync && (composeState.Postgres != nil || composeState.Redis != nil) {
-		emit("compose", "", "Syncing docker-compose.yml and 0600 .env to disk...", 70, "running")
+		emit("compose", "", "Syncing docker-compose.yml and 0600 .env to disk...", 76, "running")
 		path, _, err := s.hostOps.SyncComposeFiles(dirInfo.ResolvedRoot, composeState)
 		if err != nil {
 			fail("compose", "", fmt.Errorf("sync docker-compose.yml: %w", err))
 			return
 		}
 		composePath = path
-		emit("compose", "", "Persisted "+composePath, 75, "done")
+		emit("compose", "", "Persisted "+composePath, 80, "done")
 	}
 
 	dataDirToSave := input.DataDir
@@ -845,7 +894,7 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 		return
 	}
 	// 4. 数据库迁移 + 初始化管理员账号
-	emit("migrate", "", "Running database migrations and superadmin initialization...", 80, "running")
+	emit("migrate", "", "Running database migrations and superadmin initialization...", 84, "running")
 	adoptedAdmin, err := s.infra.InitDBAndAdmin(ctx, managedports.InitDBAdminInput{
 		Env:                    input.Env,
 		PostgresDSN:            prepared.PostgresDSN,
@@ -860,17 +909,18 @@ func (s *Service) runApplyJob(parent context.Context, jobID string, input ApplyI
 		return
 	}
 	if adoptedAdmin {
-		emit("migrate", "", "Existing administrator account preserved from adopted database", 90, "done")
+		emit("migrate", "", "Existing administrator account preserved from adopted database", 92, "done")
 	} else {
-		emit("migrate", "", "Database schema and initial superadmin ready", 90, "done")
+		emit("migrate", "", "Database schema and initial superadmin ready", 92, "done")
 	}
 
-	emit("config", "", "Writing validated config.json...", 94, "running")
+	emit("config", "", "Writing validated config.json...", 95, "running")
 	if err := prepared.Save(); err != nil {
 		fail("config", "", err)
 		return
 	}
 	s.CleanupTokenFile()
+	emit("config", "", "Persisted "+s.configPath, 97, "done")
 
 	s.mu.Lock()
 	s.completed = true

@@ -29,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { type CacheMode, type DatabaseMode, type RuntimeEnvMode, type SetupStep, useSetupWizard } from "../hooks/use-setup-wizard";
+import { SetupProgressPanel } from "./setup-progress-panel";
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "-";
@@ -815,87 +816,17 @@ export function SetupWizard() {
 
       {/* Step 4: Progress */}
       {wizard.step === "progress" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              {wizard.jobDone ? (
-                <CheckCircle2 className="size-5 text-emerald-500" />
-              ) : wizard.jobFailed ? (
-                <XCircle className="size-5 text-destructive" />
-              ) : (
-                <Loader2 className="size-5 animate-spin text-primary" />
-              )}
-              {wizard.jobDone
-                ? t("progress.doneTitle")
-                : wizard.jobFailed
-                  ? t("progress.failedTitle")
-                  : t("progress.title")}
-            </CardTitle>
-            <CardDescription>
-              {wizard.jobDone ? t("progress.doneDesc") : t("progress.subtitle")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>{wizard.jobDone ? t("progress.waitingReady") : `${wizard.latestPercent}%`}</span>
-                <span className="font-mono">{wizard.latestPercent}%</span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn(
-                    "h-full transition-all duration-300",
-                    wizard.jobFailed ? "bg-destructive" : wizard.jobDone ? "bg-emerald-500" : "bg-primary",
-                  )}
-                  style={{ width: `${wizard.latestPercent}%` }}
-                />
-              </div>
-            </div>
-
-            {wizard.job?.composePath || wizard.job?.configPath ? (
-              <div className="space-y-1 rounded-lg border bg-muted/30 p-3 font-mono text-xs">
-                {wizard.job.configPath ? (
-                  <div>
-                    {t("progress.configSaved")}: {wizard.job.configPath}
-                  </div>
-                ) : null}
-                {wizard.job.composePath ? (
-                  <div>
-                    {t("progress.composeSaved")}: {wizard.job.composePath}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-lg border bg-muted/20 p-3 font-mono text-xs">
-              {wizard.events.map((evt, idx) => (
-                <div
-                  key={`${evt.timestamp}-${evt.step}-${idx}`}
-                  className={cn(
-                    "flex items-start gap-2",
-                    evt.status === "failed" && "text-destructive",
-                    evt.status === "done" && "text-emerald-600 dark:text-emerald-400",
-                  )}
-                >
-                  <span className="shrink-0 opacity-60">[{evt.step}]</span>
-                  <span className="break-all">{evt.message}</span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-          <CardFooter className="justify-end gap-2">
-            {wizard.jobFailed ? (
-              <Button type="button" variant="outline" onClick={() => wizard.setStep("site")}>
-                {t("progress.backToEdit")}
-              </Button>
-            ) : null}
-            {wizard.jobDone ? (
-              <Button type="button" onClick={() => window.location.replace("/login")}>
-                {t("progress.goLogin")}
-              </Button>
-            ) : null}
-          </CardFooter>
-        </Card>
+        <SetupProgressPanel
+          job={wizard.job}
+          events={wizard.events}
+          latestPercent={wizard.latestPercent}
+          jobDone={wizard.jobDone}
+          jobFailed={wizard.jobFailed}
+          databaseMode={wizard.form.databaseMode}
+          cacheMode={wizard.form.cacheMode}
+          composeSync={wizard.form.composeSync}
+          onBackToEdit={() => wizard.setStep("site")}
+        />
       ) : null}
     </div>
   );

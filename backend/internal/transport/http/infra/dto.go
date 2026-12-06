@@ -87,16 +87,28 @@ type ServiceActionRequest struct {
 	TesseractLang string `json:"tesseractLang"`
 }
 
+// InfraPullProgressDTO 描述托管服务镜像拉取阶段的实时聚合进度。
+type InfraPullProgressDTO struct {
+	Image        string `json:"image"`
+	Phase        string `json:"phase"` // resolving | downloading | extracting | done
+	CurrentBytes int64  `json:"currentBytes"`
+	TotalBytes   int64  `json:"totalBytes"`
+	LayersDone   int    `json:"layersDone"`
+	LayersTotal  int    `json:"layersTotal"`
+	Percent      int    `json:"percent"`
+}
+
 // InfraJobEventDTO 描述异步任务单条 SSE 进度事件。
 type InfraJobEventDTO struct {
-	JobID     string    `json:"jobID"`
-	Action    string    `json:"action"`
-	ServiceID string    `json:"serviceID"`
-	Step      string    `json:"step"`
-	Message   string    `json:"message"`
-	Percent   int       `json:"percent"`
-	Status    string    `json:"status"`
-	Timestamp time.Time `json:"timestamp"`
+	JobID     string                `json:"jobID"`
+	Action    string                `json:"action"`
+	ServiceID string                `json:"serviceID"`
+	Step      string                `json:"step"`
+	Message   string                `json:"message"`
+	Percent   int                   `json:"percent"`
+	Status    string                `json:"status"`
+	Pull      *InfraPullProgressDTO `json:"pull,omitempty"`
+	Timestamp time.Time             `json:"timestamp"`
 }
 
 // InfraJobSnapshotResponse 描述异步任务快照。
@@ -381,6 +393,18 @@ func toOverviewResponse(in managedinfra.Overview) InfraOverviewResponse {
 }
 
 func toJobEventDTO(evt managedinfra.JobEvent) InfraJobEventDTO {
+	var pull *InfraPullProgressDTO
+	if evt.Pull != nil {
+		pull = &InfraPullProgressDTO{
+			Image:        evt.Pull.Image,
+			Phase:        evt.Pull.Phase,
+			CurrentBytes: evt.Pull.CurrentBytes,
+			TotalBytes:   evt.Pull.TotalBytes,
+			LayersDone:   evt.Pull.LayersDone,
+			LayersTotal:  evt.Pull.LayersTotal,
+			Percent:      evt.Pull.Percent,
+		}
+	}
 	return InfraJobEventDTO{
 		JobID:     evt.JobID,
 		Action:    evt.Action,
@@ -389,6 +413,7 @@ func toJobEventDTO(evt managedinfra.JobEvent) InfraJobEventDTO {
 		Message:   evt.Message,
 		Percent:   evt.Percent,
 		Status:    evt.Status,
+		Pull:      pull,
 		Timestamp: evt.Timestamp,
 	}
 }

@@ -110,11 +110,42 @@
     "doneTitle": "初始化完成，正在平滑重启",
     "doneDesc": "FireCortex 已自动写入 config.json 与 docker-compose.yml 并触发原地重启，正在等待正式服务就绪...",
     "failedTitle": "初始化未完成",
+    "preparing": "正在准备初始化任务...",
     "composeSaved": "已落盘 Compose 文件",
     "configSaved": "已落盘配置文件",
     "waitingReady": "等待正式服务重启就绪...",
     "goLogin": "前往登录页",
-    "backToEdit": "返回修改配置"
+    "backToEdit": "返回修改配置",
+    "statusPending": "等待中",
+    "statusRunning": "进行中",
+    "statusDone": "已完成",
+    "statusFailed": "失败",
+    "showLogs": "查看详细日志 ({count})",
+    "hideLogs": "收起详细日志 ({count})",
+    "stages": {
+      "preflight": "环境校验与托管目录准备",
+      "postgres": "PostgreSQL + pgvector 数据库",
+      "postgresExternal": "校验外部 PostgreSQL 连接",
+      "redis": "Redis 缓存服务",
+      "redisMemory": "内置单进程内存缓存",
+      "compose": "同步落盘 docker-compose.yml 与 .env",
+      "migrate": "数据库迁移与初始管理员",
+      "config": "写入 config.json 配置",
+      "restart": "平滑重启进入正式服务"
+    },
+    "substeps": {
+      "prepare": "检查环境",
+      "pull": "拉取镜像",
+      "start": "启动容器",
+      "health": "就绪探活"
+    },
+    "pull": {
+      "resolving": "解析镜像清单",
+      "downloading": "下载中",
+      "extracting": "解压中",
+      "done": "已就绪",
+      "layers": "{done}/{total} 层"
+    }
   },
   "actions": {
     "prev": "上一步",

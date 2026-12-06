@@ -39,7 +39,16 @@
     "memory": "Memory",
     "jobRunning": "Running {action} ({service})",
     "jobDone": "Operation completed",
-    "jobFailed": "Operation failed"
+    "jobFailed": "Operation failed",
+    "showJobLogs": "Show detailed logs ({count})",
+    "hideJobLogs": "Hide detailed logs ({count})",
+    "pull": {
+      "resolving": "Resolving manifest",
+      "downloading": "Downloading",
+      "extracting": "Extracting",
+      "done": "Ready",
+      "layers": "{done}/{total} layers"
+    }
   },
   "backups": {
     "title": "PostgreSQL Logical Backups",

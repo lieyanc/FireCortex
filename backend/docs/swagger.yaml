@@ -5158,6 +5158,8 @@ definitions:
         type: string
       percent:
         type: integer
+      pull:
+        $ref: '#/definitions/InfraPullProgressDTO'
       serviceID:
         type: string
       status:
@@ -5251,6 +5253,32 @@ definitions:
     - data
     - errorMsg
     type: object
+  InfraPullProgressDTO:
+    properties:
+      currentBytes:
+        type: integer
+      image:
+        type: string
+      layersDone:
+        type: integer
+      layersTotal:
+        type: integer
+      percent:
+        type: integer
+      phase:
+        description: resolving | downloading | extracting | done
+        type: string
+      totalBytes:
+        type: integer
+    required:
+    - currentBytes
+    - image
+    - layersDone
+    - layersTotal
+    - percent
+    - phase
+    - totalBytes
+    type: object
   InspectDirRequest:
     properties:
       backupDir:
@@ -5285,11 +5313,15 @@ definitions:
         type: string
       percent:
         type: integer
+      pull:
+        $ref: '#/definitions/PullProgressDTO'
       service:
         type: string
       status:
         type: string
       step:
+        type: string
+      substep:
         type: string
       timestamp:
         type: string
@@ -9576,6 +9608,32 @@ definitions:
     - tokenUsage
     - updatedAt
     - upstreamModelName
+    type: object
+  PullProgressDTO:
+    properties:
+      currentBytes:
+        type: integer
+      image:
+        type: string
+      layersDone:
+        type: integer
+      layersTotal:
+        type: integer
+      percent:
+        type: integer
+      phase:
+        description: resolving | downloading | extracting | done
+        type: string
+      totalBytes:
+        type: integer
+    required:
+    - currentBytes
+    - image
+    - layersDone
+    - layersTotal
+    - percent
+    - phase
+    - totalBytes
     type: object
   RedeemCodeRequest:
     properties:

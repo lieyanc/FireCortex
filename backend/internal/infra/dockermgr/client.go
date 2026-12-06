@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -222,7 +223,9 @@ func (c *HTTPClient) InspectImage(ctx context.Context, image string) (bool, erro
 	return false, readDockerAPIError("inspect image", resp)
 }
 
-// PullImage 流式拉取镜像并通过 onProgress 实时汇报每层进度。
+const pullProgressEmitInterval = 150 * time.Millisecond
+
+// PullImage 流式拉取镜像并通过 onProgress 实时汇报平滑聚合后的拉取进度。
 func (c *HTTPClient) PullImage(ctx context.Context, image string, onProgress func(PullProgress)) error {
 	trimmed := strings.TrimSpace(image)
 	if trimmed == "" {
@@ -239,13 +242,171 @@ func (c *HTTPClient) PullImage(ctx context.Context, image string, onProgress fun
 	}
 
 	type layerState struct {
-		current int64
-		total   int64
-		done    bool
+		downloadCurrent int64
+		downloadTotal   int64
+		downloadDone    bool
+		extractCurrent  int64
+		extractTotal    int64
+		extractDone     bool
+		done            bool
 	}
 	layers := map[string]*layerState{}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
+
+	var (
+		maxPct          int
+		hasEmitted      bool
+		lastEmitAt      time.Time
+		lastPhase       string
+		lastLayersDone  int
+		lastLayersTotal int
+		lastPct         int
+		lastCurrent     int64
+		lastTotal       int64
+	)
+
+	computeSnapshot := func(status, layerID string) PullProgress {
+		var (
+			sumDownloadCurrent int64
+			sumDownloadTotal   int64
+			knownSizeSum       int64
+			knownSizeCount     int
+			doneCount          int
+			downloadingActive  bool
+			extractingActive   bool
+		)
+		for _, ls := range layers {
+			if ls.downloadTotal > 0 {
+				sumDownloadCurrent += ls.downloadCurrent
+				sumDownloadTotal += ls.downloadTotal
+			}
+			layerSize := ls.downloadTotal
+			if ls.extractTotal > layerSize {
+				layerSize = ls.extractTotal
+			}
+			if layerSize > 0 {
+				knownSizeSum += layerSize
+				knownSizeCount++
+			}
+			if ls.done {
+				doneCount++
+				continue
+			}
+			if !ls.downloadDone && (ls.downloadTotal > 0 || ls.downloadCurrent > 0) {
+				downloadingActive = true
+			} else if ls.downloadDone {
+				extractingActive = true
+			}
+		}
+
+		totalLayers := len(layers)
+		phase := "resolving"
+		switch {
+		case totalLayers > 0 && doneCount == totalLayers:
+			phase = "done"
+		case downloadingActive:
+			phase = "downloading"
+		case extractingActive:
+			phase = "extracting"
+		case strings.Contains(strings.ToLower(status), "downloading"):
+			phase = "downloading"
+		case strings.Contains(strings.ToLower(status), "extracting"):
+			phase = "extracting"
+		}
+
+		pct := 0
+		if totalLayers > 0 {
+			avgSize := 1.0
+			if knownSizeCount > 0 {
+				avgSize = float64(knownSizeSum) / float64(knownSizeCount)
+			}
+			var weightedDone, weightedTotal float64
+			for _, ls := range layers {
+				weight := float64(ls.downloadTotal)
+				if float64(ls.extractTotal) > weight {
+					weight = float64(ls.extractTotal)
+				}
+				if weight <= 0 {
+					weight = avgSize
+				}
+				score := 0.0
+				if ls.done {
+					score = 1.0
+				} else {
+					dl := 0.0
+					if ls.downloadDone {
+						dl = 1.0
+					} else if ls.downloadTotal > 0 {
+						dl = float64(ls.downloadCurrent) / float64(ls.downloadTotal)
+					}
+					ex := 0.0
+					if ls.extractDone {
+						ex = 1.0
+					} else if ls.extractTotal > 0 {
+						ex = float64(ls.extractCurrent) / float64(ls.extractTotal)
+					}
+					score = 0.75*dl + 0.25*ex
+				}
+				weightedDone += weight * score
+				weightedTotal += weight
+			}
+			if weightedTotal > 0 {
+				pct = int(math.Round((weightedDone / weightedTotal) * 100))
+			}
+			if doneCount == totalLayers {
+				pct = 100
+			} else if pct >= 100 {
+				pct = 99
+			}
+			if pct < 0 {
+				pct = 0
+			}
+		}
+		if pct < maxPct {
+			pct = maxPct
+		} else {
+			maxPct = pct
+		}
+
+		return PullProgress{
+			Image:       trimmed,
+			Phase:       phase,
+			Status:      status,
+			LayerID:     layerID,
+			Current:     sumDownloadCurrent,
+			Total:       sumDownloadTotal,
+			LayersDone:  doneCount,
+			LayersTotal: totalLayers,
+			Percent:     pct,
+		}
+	}
+
+	maybeEmit := func(snap PullProgress, force bool) {
+		if onProgress == nil {
+			return
+		}
+		now := time.Now()
+		changedStructure := !hasEmitted ||
+			snap.Phase != lastPhase ||
+			snap.LayersDone != lastLayersDone ||
+			(snap.LayersTotal != lastLayersTotal && snap.LayersTotal > 0) ||
+			(snap.Percent == 100 && lastPct < 100)
+		changedProgress := snap.Percent != lastPct || snap.Current != lastCurrent || snap.Total != lastTotal
+
+		if !force && !changedStructure && (!changedProgress || now.Sub(lastEmitAt) < pullProgressEmitInterval) {
+			return
+		}
+		hasEmitted = true
+		lastEmitAt = now
+		lastPhase = snap.Phase
+		lastLayersDone = snap.LayersDone
+		lastLayersTotal = snap.LayersTotal
+		lastPct = snap.Percent
+		lastCurrent = snap.Current
+		lastTotal = snap.Total
+		onProgress(snap)
+	}
 
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -267,56 +428,88 @@ func (c *HTTPClient) PullImage(ctx context.Context, image string, onProgress fun
 		if strings.TrimSpace(evt.Error) != "" {
 			return fmt.Errorf("pull image %q: %s", trimmed, strings.TrimSpace(evt.Error))
 		}
-		if evt.ID != "" {
+
+		lower := strings.ToLower(strings.TrimSpace(evt.Status))
+		isLayerEvent := evt.ID != "" &&
+			!strings.HasPrefix(lower, "pulling from") &&
+			!strings.HasPrefix(lower, "digest:") &&
+			!strings.HasPrefix(lower, "status:")
+
+		if isLayerEvent {
 			ls, ok := layers[evt.ID]
 			if !ok {
 				ls = &layerState{}
 				layers[evt.ID] = ls
 			}
-			if evt.ProgressDetail.Total > 0 {
-				ls.total = evt.ProgressDetail.Total
-				ls.current = evt.ProgressDetail.Current
-			}
-			lower := strings.ToLower(evt.Status)
-			if strings.Contains(lower, "pull complete") || strings.Contains(lower, "already exists") {
+			switch {
+			case strings.Contains(lower, "pull complete") || strings.Contains(lower, "already exists"):
 				ls.done = true
-				if ls.total > 0 {
-					ls.current = ls.total
+				ls.downloadDone = true
+				ls.extractDone = true
+				if ls.downloadTotal > 0 {
+					ls.downloadCurrent = ls.downloadTotal
+				}
+				if ls.extractTotal > 0 {
+					ls.extractCurrent = ls.extractTotal
+				}
+			case strings.Contains(lower, "extracting"):
+				ls.downloadDone = true
+				if ls.downloadTotal == 0 && evt.ProgressDetail.Total > 0 {
+					ls.downloadTotal = evt.ProgressDetail.Total
+				}
+				if ls.downloadTotal > 0 {
+					ls.downloadCurrent = ls.downloadTotal
+				}
+				if evt.ProgressDetail.Total > 0 {
+					if evt.ProgressDetail.Total > ls.extractTotal {
+						ls.extractTotal = evt.ProgressDetail.Total
+					}
+					cur := evt.ProgressDetail.Current
+					if cur > ls.extractTotal {
+						cur = ls.extractTotal
+					}
+					if cur > ls.extractCurrent {
+						ls.extractCurrent = cur
+					}
+				}
+			case strings.Contains(lower, "download complete") || strings.Contains(lower, "verifying checksum"):
+				ls.downloadDone = true
+				if ls.downloadTotal > 0 {
+					ls.downloadCurrent = ls.downloadTotal
+				}
+			case strings.Contains(lower, "downloading"):
+				if evt.ProgressDetail.Total > 0 {
+					if evt.ProgressDetail.Total > ls.downloadTotal {
+						ls.downloadTotal = evt.ProgressDetail.Total
+					}
+					cur := evt.ProgressDetail.Current
+					if cur > ls.downloadTotal {
+						cur = ls.downloadTotal
+					}
+					if cur > ls.downloadCurrent {
+						ls.downloadCurrent = cur
+					}
 				}
 			}
 		}
-		if onProgress != nil {
-			var sumCurrent, sumTotal int64
-			doneCount := 0
-			for _, ls := range layers {
-				if ls.total > 0 {
-					sumCurrent += ls.current
-					sumTotal += ls.total
-				}
-				if ls.done {
-					doneCount++
-				}
-			}
-			pct := 0
-			if sumTotal > 0 {
-				pct = int((sumCurrent * 100) / sumTotal)
-				if pct > 100 {
-					pct = 100
-				}
-			} else if len(layers) > 0 && doneCount > 0 {
-				pct = (doneCount * 100) / len(layers)
-			}
-			onProgress(PullProgress{
-				Status:  evt.Status,
-				LayerID: evt.ID,
-				Current: sumCurrent,
-				Total:   sumTotal,
-				Percent: pct,
-			})
-		}
+
+		maybeEmit(computeSnapshot(evt.Status, evt.ID), false)
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read pull stream for %q: %w", trimmed, err)
+	}
+
+	if onProgress != nil && (!hasEmitted || lastPhase != "done" || lastPct < 100) {
+		finalSnap := computeSnapshot("Pull complete", "")
+		finalSnap.Phase = "done"
+		finalSnap.Percent = 100
+		if finalSnap.LayersTotal > 0 {
+			finalSnap.LayersDone = finalSnap.LayersTotal
+		}
+		if finalSnap.Total > 0 {
+			finalSnap.Current = finalSnap.Total
+		}
+		maybeEmit(finalSnap, true)
 	}
 	return nil
 }
