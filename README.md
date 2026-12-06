@@ -152,7 +152,7 @@ The backend keeps clear internal boundaries: `backend/cmd/server` is the executa
 ## Prerequisites
 
 - Node.js 20.9 or newer for development (release builds and CI use Node.js 24).
-- pnpm 10.17.0, normally enabled through Corepack.
+- pnpm, pinned in the root `package.json` and normally enabled through Corepack.
 - Go 1.26.8 for backend development.
 - No C compiler or CGO is needed for development, default pure-Go builds/tests (`CGO_ENABLED=0`), or Desktop builds. A C compiler and SQLite headers (`libsqlite3-dev` on Debian/Ubuntu) are only needed if you explicitly opt into an unsupported SQLite binary (`FIRECORTEX_SQLITE=1`) or `cgo`-tagged SQLite tests.
 - PostgreSQL with pgvector and Redis for the default development configuration.

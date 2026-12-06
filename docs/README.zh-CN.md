@@ -152,7 +152,7 @@ flowchart TB
 ## 开发前置条件
 
 - Node.js 20.9 或更高版本，用于开发（发布构建和 CI 使用 Node.js 24）。
-- pnpm 10.17.0，通常通过 Corepack 启用。
+- pnpm 版本由根目录的 `package.json` 固定，通常通过 Corepack 启用。
 - Go 1.26.8，用于后端开发。
 - 日常开发、默认纯 Go 构建与测试（`CGO_ENABLED=0`）以及桌面端构建均**不需要** C 编译器或 CGO；仅在显式自编译不受支持的 SQLite 二进制（`FIRECORTEX_SQLITE=1`）或运行 `cgo` 标记的 SQLite 测试时，才需要 C 编译器和 SQLite 头文件（Debian/Ubuntu 上为 `libsqlite3-dev`）。
 - 带 pgvector 的 PostgreSQL 和 Redis，用于默认开发配置。
