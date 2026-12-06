@@ -10,7 +10,6 @@ import packageMeta from "@/package.json";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FireCortexLogo } from "@/shared/components/app-logo";
-import { UPSTREAM_PROJECT } from "@/shared/config/upstream";
 import {
   SettingsPage,
   SettingsSection,
@@ -22,9 +21,7 @@ type AboutLabels = {
   repository: string;
   releases: string;
   issues: string;
-  upstream: string;
   copyright: string;
-  basedOn: string;
   license: string;
 };
 
@@ -147,12 +144,6 @@ export function AboutSettingsContent({
       href: "https://github.com/lieyanc/FireCortex/issues",
       icon: CircleDot,
     },
-    {
-      label: labels.upstream,
-      value: UPSTREAM_PROJECT.repositoryLabel,
-      href: UPSTREAM_PROJECT.repositoryURL,
-      brand: { name: "GitHub", slug: "github" },
-    },
   ];
 
   return (
@@ -196,7 +187,6 @@ export function AboutSettingsContent({
         </div>
         <div className="space-y-1 px-0.5 pt-4 text-xs text-muted-foreground">
           <p>{labels.copyright}</p>
-          <p>{labels.basedOn}</p>
           <a
             href="https://www.apache.org/licenses/LICENSE-2.0"
             target="_blank"

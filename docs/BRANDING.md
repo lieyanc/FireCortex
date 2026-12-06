@@ -2,13 +2,13 @@
 
 > **许可与商标说明**
 >
-> FireCortex 基于 [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat)（Copyright 2026 DEEIX）二次开发，源代码依据 [Apache License 2.0](../LICENSE) 授权。品牌配置不会移除或替换仓库及分发产物中的 [NOTICE](../NOTICE)、许可证副本或版权声明。Apache License 2.0 不授予 FireCortex 或 DEEIX 名称、Logo 及其他商标的使用权。 <!-- rebrand:keep -->
+> FireCortex 源代码依据 [Apache License 2.0](../LICENSE) 授权（早期衍生署名见 [NOTICE](../NOTICE)）。品牌配置不会移除或替换仓库及分发产物中的 [NOTICE](../NOTICE)、许可证副本或版权声明。Apache License 2.0 不授予 FireCortex 或原项目名称、Logo 及其他商标的使用权。
 
 FireCortex 的产品标题、HTML Meta Description、Logo、浏览器图标和 PWA 图标由 `config.json` 中的 `branding` 统一配置。后端启动时读取配置并通过公开品牌接口提供给静态前端，因此修改品牌不需要重新构建前端或二进制文件，只需更新配置并重启应用。
 
 未配置或配置为空时，对应位置使用仓库内置品牌资源。品牌接口不可用时，前端也会保留内置品牌，不阻塞页面加载。
 
-品牌配置只影响允许定制的产品展示区域。用户端和管理端的“关于”页面始终展示 FireCortex Logo、产品介绍、版权、仓库、上游项目署名和许可证信息。配置自定义 Logo 时，公开分享页和聊天截图仍会显示固定的 `Powered by FireCortex` 来源标识。
+品牌配置只影响允许定制的产品展示区域。用户端和管理端的“关于”页面始终展示 FireCortex Logo、产品介绍、版权、仓库和许可证信息。配置自定义 Logo 时，公开分享页和聊天截图仍会显示固定的 `Powered by FireCortex` 来源标识。
 
 ## 配置项
 

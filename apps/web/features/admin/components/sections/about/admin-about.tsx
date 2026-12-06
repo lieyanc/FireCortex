@@ -41,7 +41,6 @@ import {
   useSystemUpdate,
 } from "@/features/admin/model/system-update-store";
 import { AboutSettingsContent } from "@/shared/components/about-settings-content";
-import { UPSTREAM_PROJECT } from "@/shared/config/upstream";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
 import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
 import { cn } from "@/lib/utils";
@@ -472,9 +471,7 @@ export function AdminAboutPage() {
         repository: t("repository"),
         releases: t("releases"),
         issues: t("issues"),
-        upstream: t("upstream"),
         copyright: t("copyright"),
-        basedOn: t("basedOn", { project: UPSTREAM_PROJECT.name, author: UPSTREAM_PROJECT.author }),
         license: t("license"),
       }}
     />

@@ -5,7 +5,8 @@
 //   - every release carries a single SHA256SUMS file in sha256sum's native
 //     "<hash>  <bare file name>" format plus a version.json metadata file
 //     (carrying optional assets digests and Markdown release_notes);
-//   - stable releases use vX.Y.Z.N tags (version X.Y.Z.N); the dev channel
+//   - stable releases use vX.Y.Z tags (standard SemVer, with backward
+//     compatibility for legacy four-part versions); the dev channel
 //     follows the rolling DevReleaseTag prerelease with dev-{run}-{yyyymmdd}-{sha}
 //     versions and full commit metadata.
 package updater
@@ -745,7 +746,7 @@ func (u *Updater) isNewer(release releaseInfo, channel string) bool {
 		return comparison > 0
 	}
 
-	// Transitions between versioned builds (such as 0.4.6.2) and dev builds
+	// Transitions between versioned builds (such as 0.5.0) and dev builds
 	// follow the commit SHA.
 	if remoteCommit != "" && localCommit != "" {
 		return remoteCommit != localCommit

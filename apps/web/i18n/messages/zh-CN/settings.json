@@ -19,9 +19,7 @@
     "repository": "仓库",
     "releases": "版本发布",
     "issues": "反馈与问题",
-    "upstream": "上游项目",
     "copyright": "© 2026 FireCortex.",
-    "basedOn": "FireCortex 基于 {author} 的 {project} 二次开发。",
     "license": "代码遵循 Apache License 2.0 授权。"
   },
   "appearance": "外观",

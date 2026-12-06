@@ -385,6 +385,7 @@ func TestIsNewer(t *testing.T) {
 		{"dev from versioned release skips same commit", "0.4.6.2", "aaaaaaa", ChannelDev, releaseInfo{Version: "dev-0009-20261124-aaaaaaa", Commit: "aaaaaaa1234"}, false},
 		{"stable from dev build upgrades", "dev-0009-20261124-aaaaaaa", "aaaaaaa", ChannelStable, releaseInfo{TagName: "v0.4.6.2"}, true},
 		{"stable fork revision", "0.4.6.2", "", ChannelStable, releaseInfo{TagName: "v0.4.6.10"}, true},
+		{"stable semver upgrades from legacy four-part", "0.4.6.2", "", ChannelStable, releaseInfo{TagName: "v0.5.0"}, true},
 		{"dev fork revision", "0.4.6.9", "", ChannelDev, releaseInfo{Version: "0.4.6.10"}, true},
 		{"dev older fork revision", "0.4.6.10", "aaaaaaa", ChannelDev, releaseInfo{Version: "0.4.6.9", Commit: "bbbbbbb"}, false},
 		{"dev legacy to fork revision", "dev-0004-20261124-aaaaaaa", "aaaaaaa", ChannelDev, releaseInfo{Version: "0.4.6.2", Commit: "bbbbbbb"}, true},

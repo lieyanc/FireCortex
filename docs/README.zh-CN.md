@@ -29,7 +29,7 @@ FireCortex 是一个可自托管的 AI 工作台，核心理念只有一个：�
 - **自适应工具注入**：只向当前请求暴露真正需要的工具、MCP 服务、文件与记忆，让提示词保持精简、工具选择更准确。
 - **Agent Runtime**：规划、调用工具、观察结果并多步迭代直至任务完成，每一步都可追溯。
 
-FireCortex 基于 [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat) v0.4.6 二次开发，继承其生产级基础能力：多上游模型接入、文件与 RAG、MCP 工具、计费、身份、审计以及轻量的单运行时部署。 <!-- rebrand:keep -->
+FireCortex 集成了多上游模型接入、文件与 RAG、MCP 工具、计费、身份、审计、内置基础设施管理以及轻量的单运行时部署能力。
 
 > **支持范围：** FireCortex 官方发布纯 Go（`CGO_ENABLED=0`）单二进制服务端（仅支持 **PostgreSQL + pgvector**，缓存支持 Redis 或内存缓存），以及**仅连远程服务端的桌面客户端**（`apps/desktop`，不内置本地 SQLite 服务器）。SQLite 服务端部署与桌面端本地模式不受支持；SQLite 代码仅保留在 opt-in 的 `-tags sqlite` / `cgo` build tag 之后，CI 全程不执行 CGO 编译。
 
@@ -37,14 +37,13 @@ FireCortex 基于 [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat) v0.4.6 �
 
 | 能力 | 状态 |
 | --- | --- |
-| 品牌重构为 FireCortex | 已完成 |
-| 智能模型路由 | 规划中 |
+| 智能模型路由 | 进行中 |
 | 自适应工具注入 | 规划中 |
 | Agent Runtime | 规划中 |
 
 ## 核心能力
 
-以下能力继承自上游，当前即可使用。
+当前已提供的核心能力：
 
 | 模块 | 能力 |
 | --- | --- |
@@ -144,7 +143,7 @@ flowchart TB
 ├── deploy/services/                    # 可选文档提取与 OCR 服务
 ├── deploy/                    # systemd 单元示例
 ├── docs/                      # 项目指南
-├── scripts/                   # 二进制构建、品牌替换和上游同步脚本
+├── scripts/                   # 二进制构建与版本同步脚本
 └── config*.example.json       # 部署方案配置覆盖片段
 ```
 
@@ -244,7 +243,7 @@ FireCortex 服务端以单个自包含二进制文件发布。Web 界面嵌入�
 | `version.json` | 内置更新器使用的发布元数据 |
 | `FireCortex-<version>-{macos,linux,windows}-*` + `desktop-SHA256SUMS` + `latest.json` | 正式版 `v*.*.*` 随附发布的远程版桌面客户端安装包（macOS arm64/x64、Linux x64、Windows x64） |
 
-正式版由 `vX.Y.Z.N` 标签发布（单二进制服务端 + 远程版桌面客户端）。每次推送到 `dev` 分支还会在 `dev-latest` 标签下滚动发布服务端预发布版本。不构建 Windows 服务端二进制。
+正式版由 `vX.Y.Z` 标签发布（单二进制服务端 + 远程版桌面客户端）。每次推送到 `dev` 分支还会在 `dev-latest` 标签下滚动发布服务端预发布版本。不构建 Windows 服务端二进制。
 
 先选择配置方案：
 
@@ -587,14 +586,6 @@ journalctl -u firecortex -e
 
 Web、App 与桌面端会自动复用当前实例的这个回调。外部身份源的授权码和 Client Secret 始终留在用户自己的服务器；公共客户端只会收到一个短时、单次使用并绑定 PKCE verifier 的 FireCortex 授权码。如果仍需使用账号身份绑定或兼容旧版 Web 客户端，请同时保留后台展示的旧版 Web 回调地址。
 
-## 功能指南
-
-FireCortex 暂未提供独立的使用指南。继承自上游的功能可参考上游文档，阅读时将 DEEIX Chat 替换为 FireCortex，`DEEIX_*` 模板变量替换为 `FIRECORTEX_*`。 <!-- rebrand:keep -->
-
-- [用户指南](https://deeix.com/zh/docs/deeix-chat/new-chat) <!-- rebrand:keep -->
-- [管理指南](https://deeix.com/zh/docs/deeix-chat/admin-accounts) <!-- rebrand:keep -->
-- [进阶指南](https://deeix.com/zh/docs/deeix-chat/advanced-capabilities-passthrough-tools) <!-- rebrand:keep -->
-
 ## 安全说明
 
 - 用户密码使用 bcrypt 哈希存储。
@@ -606,7 +597,7 @@ FireCortex 暂未提供独立的使用指南。继承自上游的功能可参考
 
 ## 文档入口
 
-- 上游同步流程：[docs/UPSTREAM.md](./UPSTREAM.md)
+- 系统架构：[docs/ARCHITECTURE.md](./ARCHITECTURE.md)
 - 自定义品牌：[docs/BRANDING.md](./BRANDING.md)
 - 后端说明：[backend/README.md](../backend/README.md)
 - 后端规范：[backend/docs/README.md](../backend/docs/README.md)
@@ -620,7 +611,7 @@ FireCortex 暂未提供独立的使用指南。继承自上游的功能可参考
 
 FireCortex 基于开源生态构建，感谢所有 AI 工具生态中的维护者和社区。
 
-- [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat)：FireCortex 的上游项目 <!-- rebrand:keep -->
+- [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat)：FireCortex 早期所基于的开源项目
 - [Next.js](https://nextjs.org)
 - [Go](https://go.dev)
 - [LINUX DO](https://linux.do)
@@ -632,4 +623,4 @@ FireCortex 基于开源生态构建，感谢所有 AI 工具生态中的维护�
 
 ## 开源协议
 
-FireCortex 使用 [Apache License 2.0](../LICENSE) 授权，上游署名见 [NOTICE](../NOTICE)。
+FireCortex 使用 [Apache License 2.0](../LICENSE) 授权，版权与衍生署名见 [NOTICE](../NOTICE)。

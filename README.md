@@ -29,7 +29,7 @@ FireCortex is a self-hosted AI workspace built around one idea: a single chat bo
 - **Adaptive tool injection**: expose only the tools, MCP servers, files, and memory a request actually needs, keeping prompts small and tool selection accurate.
 - **Agent runtime**: plan, call tools, observe results, and iterate across multiple steps until the task is done, with every step traceable.
 
-FireCortex is derived from [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat) v0.4.6 and inherits its production-grade foundation: multi-provider access, files and RAG, MCP tools, billing, identity, audit, and a lightweight single-runtime deployment. <!-- rebrand:keep -->
+FireCortex brings together multi-provider access, files and RAG, MCP tools, billing, identity, audit, built-in infrastructure management, and a lightweight single-runtime deployment.
 
 > **Support scope:** FireCortex ships a pure-Go (`CGO_ENABLED=0`) single-binary server for **PostgreSQL + pgvector** (with Redis or in-memory cache) and a **remote-only** Desktop client (`apps/desktop`) that connects to a self-hosted FireCortex server. SQLite server deployments and desktop local mode (bundled SQLite sidecar) are **not supported**; SQLite code stays behind opt-in `-tags sqlite` / `cgo` build tags only and is never built in CI.
 
@@ -37,14 +37,13 @@ FireCortex is derived from [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat) 
 
 | Capability | Status |
 | --- | --- |
-| FireCortex rebrand | Done |
-| Intelligent model routing | Planned |
+| Intelligent model routing | In progress |
 | Adaptive tool injection | Planned |
 | Agent runtime | Planned |
 
 ## Features
 
-The capabilities below are inherited from upstream and available today.
+Core capabilities available today:
 
 | Area | Capabilities |
 | --- | --- |
@@ -144,7 +143,7 @@ The backend keeps clear internal boundaries: `backend/cmd/server` is the executa
 ├── deploy/services/                    # optional extraction and OCR services
 ├── deploy/                    # systemd unit example
 ├── docs/                      # project guides
-├── scripts/                   # binary build, rebrand, and upstream sync scripts
+├── scripts/                   # binary build and version sync scripts
 └── config*.example.json       # deployment profile overlays
 ```
 
@@ -244,7 +243,7 @@ FireCortex ships as a single self-contained binary. The web UI is embedded in th
 | `version.json` | Release metadata used by the built-in updater |
 | `FireCortex-<version>-{macos,linux,windows}-*` + `desktop-SHA256SUMS` + `latest.json` | Remote-only Desktop client packages attached on stable `v*.*.*` releases (macOS arm64/x64, Linux x64, Windows x64) |
 
-Stable releases are published from `vX.Y.Z.N` tags (server binaries plus remote-only Desktop packages). Every push to the `dev` branch also publishes a rolling server prerelease under the `dev-latest` tag. Windows server binaries are not built.
+Stable releases are published from `vX.Y.Z` tags (server binaries plus remote-only Desktop packages). Every push to the `dev` branch also publishes a rolling server prerelease under the `dev-latest` tag. Windows server binaries are not built.
 
 Choose a configuration profile first:
 
@@ -587,14 +586,6 @@ Set `PUBLIC_API_BASE_URL` to the externally reachable API origin before enabling
 
 Web, App, and Desktop clients then reuse that instance callback automatically. The external provider authorization code and client secret remain on the self-hosted server; public clients receive only a short-lived, one-time FireCortex grant bound to their PKCE verifier. Keep the legacy Web callback shown by the admin dialog registered when account identity binding or older Web clients are still in use.
 
-## Feature Guides
-
-FireCortex does not have its own user guides yet. The upstream guides apply to inherited features; replace the DEEIX Chat names with FireCortex and `DEEIX_*` template variables with `FIRECORTEX_*`. <!-- rebrand:keep -->
-
-- [User Guide](https://deeix.com/docs/deeix-chat/new-chat) <!-- rebrand:keep -->
-- [Admin Guide](https://deeix.com/docs/deeix-chat/admin-accounts) <!-- rebrand:keep -->
-- [Advanced Guide](https://deeix.com/docs/deeix-chat/advanced-capabilities-passthrough-tools) <!-- rebrand:keep -->
-
 ## Security Notes
 
 - User passwords are hashed with bcrypt.
@@ -606,7 +597,7 @@ FireCortex does not have its own user guides yet. The upstream guides apply to i
 
 ## Documentation
 
-- Upstream sync workflow: [docs/UPSTREAM.md](./docs/UPSTREAM.md)
+- Architecture: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 - Custom branding: [docs/BRANDING.md](./docs/BRANDING.md)
 - Backend guide: [backend/README.md](./backend/README.md)
 - Backend standards: [backend/docs/README.md](./backend/docs/README.md)
@@ -620,7 +611,7 @@ FireCortex does not have its own user guides yet. The upstream guides apply to i
 
 FireCortex is built on the open-source ecosystem. Thanks to all maintainers and communities in the AI tooling ecosystem.
 
-- [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat), the upstream project FireCortex is derived from <!-- rebrand:keep -->
+- [DEEIX Chat](https://github.com/DEEIX-AI/DEEIX-Chat), the original open-source project FireCortex initially started from
 - [Next.js](https://nextjs.org)
 - [Go](https://go.dev)
 - [LINUX DO](https://linux.do)
@@ -632,4 +623,4 @@ FireCortex is built on the open-source ecosystem. Thanks to all maintainers and 
 
 ## License
 
-FireCortex is licensed under the [Apache License 2.0](./LICENSE). See [NOTICE](./NOTICE) for upstream attribution.
+FireCortex is licensed under the [Apache License 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution.

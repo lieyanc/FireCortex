@@ -1,6 +1,6 @@
 # 多端架构
 
-> **分支支持范围说明：** 本独立维护的 FireCortex 分支支持**单二进制纯 Go 服务端**（`CGO_ENABLED=0`，PostgreSQL + pgvector）与**仅连远程服务端的桌面客户端**（`apps/desktop`，不内置本地服务器 sidecar、不依赖 CGO）。SQLite 服务端部署与桌面端本地模式不受支持，后端相关代码仅隔离在 `sqlite` / `cgo` build tag 之后以降低后续上游同步冲突，CI 全程不执行任何 CGO 编译。
+> **支持范围说明：** FireCortex 支持**单二进制纯 Go 服务端**（`CGO_ENABLED=0`，PostgreSQL + pgvector）与**仅连远程服务端的桌面客户端**（`apps/desktop`，不内置本地服务器 sidecar、不依赖 CGO）。SQLite 服务端部署与桌面端本地模式不受支持，后端相关代码仅隔离在 `sqlite` / `cgo` build tag 之后，CI 全程不执行任何 CGO 编译。
 
 本文档定义 FireCortex 的仓库结构、各端职责边界、共享代码规则与安全约束。新增客户端（桌面、移动）必须遵循本文档；与本文档冲突的实现视为架构违规。
 
@@ -51,7 +51,7 @@ apps/*  →  packages/core  →  packages/api-contract  →  backend/docs/swagge
 
 - 安装包只包含 Tauri 2 Rust 壳与 `apps/web/out` 静态构建产物，不再打包 `firecortex-server` sidecar，也不依赖 `tauri-plugin-shell`、Go 或 CGO。
 - 首次启动直接进入远程服务器地址配置页；历史配置中遗留的 `local` 标签页会在启动时自动丢弃并清理对应凭据。
-- 后端源码中保留的 `--local` 标志与能力声明体系（`GET /api/v1/capabilities`）用于保持与上游同步的低冲突兼容性；在 FireCortex 服务端模式下全部能力默认开启，CI 全程以 `CGO_ENABLED=0` 构建和测试。
+- 后端源码中保留的 `--local` 标志与能力声明体系（`GET /api/v1/capabilities`）在 FireCortex 服务端模式下默认开启全部能力，CI 全程以 `CGO_ENABLED=0` 构建和测试。
 
 ### 多标签页（桌面端）
 

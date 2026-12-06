@@ -19,9 +19,7 @@
     "repository": "Repository",
     "releases": "Releases",
     "issues": "Feedback & issues",
-    "upstream": "Upstream project",
     "copyright": "© 2026 FireCortex.",
-    "basedOn": "FireCortex is derived from {project} by {author}.",
     "license": "Code licensed under the Apache License 2.0."
   },
   "appearance": "Appearance",
