@@ -42,12 +42,16 @@ export function useAdminUsersOpenWebUIImport({
         toast.success(t("importOpenWebUI.toastPreviewSucceeded", {
           imported: result.imported,
           skipped: result.skippedExistingEmail + result.skippedDuplicateSourceEmail,
+          groupsCreated: result.groupsCreated,
+          groupMembersAdded: result.groupMembersAdded,
         }));
         return;
       }
       toast.success(t("importOpenWebUI.toastSucceeded", {
         imported: result.imported,
         skipped: result.skippedExistingEmail + result.skippedDuplicateSourceEmail,
+        groupsCreated: result.groupsCreated,
+        groupMembersAdded: result.groupMembersAdded,
       }));
       setOpenWebUIImportOpen(false);
       if (page === 1) {

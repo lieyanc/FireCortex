@@ -75,6 +75,7 @@
     "searchServers": "Search server name or URL",
     "searchTools": "Search tool name or description",
     "add": "Add",
+    "import": "Import",
     "sync": "Sync",
     "syncTools": "Sync",
     "editServer": "Edit",

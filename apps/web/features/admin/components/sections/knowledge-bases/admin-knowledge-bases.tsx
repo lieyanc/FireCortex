@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, FolderOpen, HardDrive, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
+import { BookOpen, FolderOpen, HardDrive, MoreHorizontal, PencilLine, Plus, Trash2, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -37,6 +37,8 @@ import {
 } from "@/components/ui/table";
 import { TableToolbar } from "@/components/ui/table-tools";
 import { useAdminKnowledgeBasesFeature } from "@/features/admin/hooks/use-admin-knowledge-bases-feature";
+import { useAdminKnowledgeBasesOpenWebUIImport } from "@/features/admin/hooks/use-admin-knowledge-bases-openwebui-import";
+import { OpenWebUIImportDialog } from "@/features/admin/components/shared/openwebui-import-dialog";
 import { AdminPlatformFilesDialog } from "@/features/admin/components/sections/knowledge-bases/knowledge-bases-platform-files-dialog";
 import {
   KnowledgeBaseDetail,
@@ -71,6 +73,14 @@ export function AdminKnowledgeBasesPage() {
   }, [list]);
 
   const { featureEnabled, featureSaving, toggleFeature } = useAdminKnowledgeBasesFeature();
+  const {
+    openWebUIImportOpen,
+    setOpenWebUIImportOpen,
+    openWebUIImportPending,
+    openWebUIImportResult,
+    setOpenWebUIImportResult,
+    handleImportOpenWebUI,
+  } = useAdminKnowledgeBasesOpenWebUIImport({ onImported: list.refresh });
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -119,6 +129,20 @@ export function AdminKnowledgeBasesPage() {
               loading={list.loading || list.bulkDeleting}
               onRefresh={list.refresh}
             >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2 text-xs shadow-none"
+                disabled={list.loading || openWebUIImportPending}
+                onClick={() => {
+                  setOpenWebUIImportResult(null);
+                  setOpenWebUIImportOpen(true);
+                }}
+              >
+                <Upload className="size-3.5 stroke-1" />
+                {t("import")}
+              </Button>
               <Button
                 type="button"
                 size="sm"
@@ -287,6 +311,23 @@ export function AdminKnowledgeBasesPage() {
           </DialogContent>
         </Dialog>
         <AdminPlatformFilesDialog open={platformFilesOpen} onOpenChange={setPlatformFilesOpen} />
+        <OpenWebUIImportDialog
+          open={openWebUIImportOpen}
+          pending={openWebUIImportPending}
+          result={openWebUIImportResult}
+          lockedScopes={["knowledge_bases"]}
+          onOpenChange={(open) => {
+            if (!open && openWebUIImportPending) {
+              return;
+            }
+            setOpenWebUIImportOpen(open);
+            if (!open) {
+              setOpenWebUIImportResult(null);
+            }
+          }}
+          onPreviewReset={() => setOpenWebUIImportResult(null)}
+          onSubmit={handleImportOpenWebUI}
+        />
       </SettingsPage>
       <KnowledgeBasePageDialogs mode="admin" page={page} />
     </div>

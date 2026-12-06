@@ -3605,6 +3605,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/llm/import/openwebui": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "从 OpenWebUI SQLite 或 PostgreSQL 数据库读取上游连接、模型配置与权限分组，按规范化地址和模型名去重导入，可选拉取上游远端模型目录以自动完成路由绑定",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "管理员导入 OpenWebUI 上游与模型",
+                "parameters": [
+                    {
+                        "description": "OpenWebUI 上游与模型导入参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ImportOpenWebUILLMRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ImportOpenWebUILLMResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/llm/model-catalog": {
             "get": {
                 "security": [
@@ -7076,6 +7133,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/openwebui/import": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "从 OpenWebUI SQLite 或 PostgreSQL 数据库（及可选本地 data 目录）按依赖顺序导入用户、上游与模型、预制提示词、技能、用户记忆、知识库与文件、MCP 工具服务器、站点公告、系统设置、积分兑换码与对话历史，支持按 scopes 子集导入与 dryRun 预览",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "管理员从 OpenWebUI 统一迁移导入数据",
+                "parameters": [
+                    {
+                        "description": "OpenWebUI 统一导入参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ImportOpenWebUIRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ImportOpenWebUIResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/AdminErrorDoc"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/payment-orders": {
             "get": {
                 "security": [
@@ -9499,7 +9613,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户，按 email 去重导入；已存在用户不会修改",
+                "description": "从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户与用户分组，按 email 去重导入用户（已存在用户资料与余额不修改），并将用户分组按名称同步至权限组与成员关联",
                 "consumes": [
                     "application/json"
                 ],
@@ -25877,6 +25991,10 @@ const docTemplate = `{
                 "dsn"
             ],
             "properties": {
+                "dataDir": {
+                    "type": "string",
+                    "maxLength": 1024
+                },
                 "dryRun": {
                     "type": "boolean"
                 },
@@ -25892,11 +26010,16 @@ const docTemplate = `{
         "ImportOpenWebUIConversationsResponse": {
             "type": "object",
             "required": [
+                "attachmentsImported",
                 "dedupeField",
                 "dedupeRule",
+                "feedbacksImported",
                 "imported",
                 "importedMessages",
+                "projectsCreated",
+                "projectsMatched",
                 "scanned",
+                "sharesCreated",
                 "skippedEmptyConversation",
                 "skippedExistingConversation",
                 "skippedInvalidRow",
@@ -25905,6 +26028,9 @@ const docTemplate = `{
                 "source"
             ],
             "properties": {
+                "attachmentsImported": {
+                    "type": "integer"
+                },
                 "cutoffAt": {
                     "type": "string"
                 },
@@ -25914,16 +26040,28 @@ const docTemplate = `{
                 "dedupeRule": {
                     "type": "string"
                 },
+                "feedbacksImported": {
+                    "type": "integer"
+                },
                 "imported": {
                     "type": "integer"
                 },
                 "importedMessages": {
                     "type": "integer"
                 },
+                "projectsCreated": {
+                    "type": "integer"
+                },
+                "projectsMatched": {
+                    "type": "integer"
+                },
                 "recentDays": {
                     "type": "integer"
                 },
                 "scanned": {
+                    "type": "integer"
+                },
+                "sharesCreated": {
                     "type": "integer"
                 },
                 "skippedEmptyConversation": {
@@ -25961,6 +26099,368 @@ const docTemplate = `{
                 }
             }
         },
+        "ImportOpenWebUIEntitySummaryResponse": {
+            "type": "object",
+            "required": [
+                "created",
+                "matched",
+                "scanned",
+                "skipped",
+                "unmatchedUser"
+            ],
+            "properties": {
+                "created": {
+                    "type": "integer"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "scanned": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "unmatchedUser": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ImportOpenWebUIKnowledgeSummaryResponse": {
+            "type": "object",
+            "required": [
+                "filesImported",
+                "filesReused",
+                "filesScanned",
+                "filesSkipped",
+                "knowledgeCreated",
+                "knowledgeMatched",
+                "knowledgeScanned",
+                "knowledgeSkipped",
+                "unmatchedUser"
+            ],
+            "properties": {
+                "filesImported": {
+                    "type": "integer"
+                },
+                "filesReused": {
+                    "type": "integer"
+                },
+                "filesScanned": {
+                    "type": "integer"
+                },
+                "filesSkipped": {
+                    "type": "integer"
+                },
+                "knowledgeCreated": {
+                    "type": "integer"
+                },
+                "knowledgeMatched": {
+                    "type": "integer"
+                },
+                "knowledgeScanned": {
+                    "type": "integer"
+                },
+                "knowledgeSkipped": {
+                    "type": "integer"
+                },
+                "unmatchedUser": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ImportOpenWebUILLMRequest": {
+            "type": "object",
+            "required": [
+                "dsn"
+            ],
+            "properties": {
+                "dryRun": {
+                    "type": "boolean"
+                },
+                "dsn": {
+                    "type": "string",
+                    "maxLength": 2048
+                },
+                "syncRemoteModels": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "ImportOpenWebUILLMResponse": {
+            "type": "object",
+            "required": [
+                "dedupeField",
+                "dedupeRule",
+                "displayGroupsCreated",
+                "groupsCreated",
+                "modelIconsUploaded",
+                "modelPermissionBindingsAdded",
+                "modelsCreated",
+                "modelsMatched",
+                "modelsScanned",
+                "modelsSkippedInvalid",
+                "modelsUnbound",
+                "routesCreated",
+                "routesMatched",
+                "source",
+                "syncRemoteModels",
+                "upstreamsCreated",
+                "upstreamsMatched",
+                "upstreamsMissingAPIKey",
+                "upstreamsRemoteSyncFailed",
+                "upstreamsRemoteSynced",
+                "upstreamsScanned",
+                "upstreamsSkippedInvalid"
+            ],
+            "properties": {
+                "dedupeField": {
+                    "type": "string"
+                },
+                "dedupeRule": {
+                    "type": "string"
+                },
+                "displayGroupsCreated": {
+                    "type": "integer"
+                },
+                "groupsCreated": {
+                    "type": "integer"
+                },
+                "modelIconsUploaded": {
+                    "type": "integer"
+                },
+                "modelPermissionBindingsAdded": {
+                    "type": "integer"
+                },
+                "modelsCreated": {
+                    "type": "integer"
+                },
+                "modelsMatched": {
+                    "type": "integer"
+                },
+                "modelsScanned": {
+                    "type": "integer"
+                },
+                "modelsSkippedInvalid": {
+                    "type": "integer"
+                },
+                "modelsUnbound": {
+                    "type": "integer"
+                },
+                "routesCreated": {
+                    "type": "integer"
+                },
+                "routesMatched": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "syncRemoteModels": {
+                    "type": "boolean"
+                },
+                "upstreamsCreated": {
+                    "type": "integer"
+                },
+                "upstreamsMatched": {
+                    "type": "integer"
+                },
+                "upstreamsMissingAPIKey": {
+                    "type": "integer"
+                },
+                "upstreamsRemoteSyncFailed": {
+                    "type": "integer"
+                },
+                "upstreamsRemoteSynced": {
+                    "type": "integer"
+                },
+                "upstreamsScanned": {
+                    "type": "integer"
+                },
+                "upstreamsSkippedInvalid": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ImportOpenWebUILLMResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/ImportOpenWebUILLMResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "ImportOpenWebUIMCPSummaryResponse": {
+            "type": "object",
+            "required": [
+                "created",
+                "matched",
+                "scanned",
+                "skipped",
+                "toolSyncFailed",
+                "toolsSynced"
+            ],
+            "properties": {
+                "created": {
+                    "type": "integer"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "scanned": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "toolSyncFailed": {
+                    "type": "integer"
+                },
+                "toolsSynced": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ImportOpenWebUIRequest": {
+            "type": "object",
+            "required": [
+                "dsn"
+            ],
+            "properties": {
+                "creditMultiplier": {
+                    "type": "number"
+                },
+                "dataDir": {
+                    "type": "string",
+                    "maxLength": 1024
+                },
+                "dryRun": {
+                    "type": "boolean"
+                },
+                "dsn": {
+                    "type": "string",
+                    "maxLength": 2048
+                },
+                "recentDays": {
+                    "type": "integer"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "syncMCPTools": {
+                    "type": "boolean"
+                },
+                "syncRemoteModels": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "ImportOpenWebUIResponse": {
+            "type": "object",
+            "required": [
+                "dryRun",
+                "scopes",
+                "source"
+            ],
+            "properties": {
+                "announcements": {
+                    "$ref": "#/definitions/ImportOpenWebUIEntitySummaryResponse"
+                },
+                "conversations": {
+                    "$ref": "#/definitions/ImportOpenWebUIConversationsResponse"
+                },
+                "dryRun": {
+                    "type": "boolean"
+                },
+                "knowledgeBases": {
+                    "$ref": "#/definitions/ImportOpenWebUIKnowledgeSummaryResponse"
+                },
+                "llm": {
+                    "$ref": "#/definitions/ImportOpenWebUILLMResponse"
+                },
+                "mcpServers": {
+                    "$ref": "#/definitions/ImportOpenWebUIMCPSummaryResponse"
+                },
+                "memories": {
+                    "$ref": "#/definitions/ImportOpenWebUIEntitySummaryResponse"
+                },
+                "prompts": {
+                    "$ref": "#/definitions/ImportOpenWebUIEntitySummaryResponse"
+                },
+                "redemptionCodes": {
+                    "$ref": "#/definitions/ImportOpenWebUIEntitySummaryResponse"
+                },
+                "scopes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skills": {
+                    "$ref": "#/definitions/ImportOpenWebUIEntitySummaryResponse"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "systemSettings": {
+                    "$ref": "#/definitions/ImportOpenWebUISettingsSummaryResponse"
+                },
+                "users": {
+                    "$ref": "#/definitions/ImportOpenWebUIUsersResponse"
+                }
+            }
+        },
+        "ImportOpenWebUIResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/ImportOpenWebUIResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "ImportOpenWebUISettingsSummaryResponse": {
+            "type": "object",
+            "required": [
+                "scanned",
+                "skipped",
+                "updated",
+                "updatedKeys"
+            ],
+            "properties": {
+                "scanned": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "updated": {
+                    "type": "integer"
+                },
+                "updatedKeys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "ImportOpenWebUIUsersRequest": {
             "type": "object",
             "required": [
@@ -25985,13 +26485,22 @@ const docTemplate = `{
             "required": [
                 "dedupeField",
                 "dedupeRule",
+                "groupMembersAdded",
+                "groupsCreated",
+                "groupsMatched",
+                "groupsScanned",
                 "imported",
+                "passwordsPreserved",
+                "personalProvidersCreated",
+                "personalProvidersMatched",
+                "personalProvidersSkipped",
                 "scanned",
                 "skippedDuplicateSourceEmail",
                 "skippedExistingEmail",
                 "skippedInvalidEmail",
                 "skippedInvalidRow",
-                "source"
+                "source",
+                "userSettingsImported"
             ],
             "properties": {
                 "dedupeField": {
@@ -26000,7 +26509,31 @@ const docTemplate = `{
                 "dedupeRule": {
                     "type": "string"
                 },
+                "groupMembersAdded": {
+                    "type": "integer"
+                },
+                "groupsCreated": {
+                    "type": "integer"
+                },
+                "groupsMatched": {
+                    "type": "integer"
+                },
+                "groupsScanned": {
+                    "type": "integer"
+                },
                 "imported": {
+                    "type": "integer"
+                },
+                "passwordsPreserved": {
+                    "type": "integer"
+                },
+                "personalProvidersCreated": {
+                    "type": "integer"
+                },
+                "personalProvidersMatched": {
+                    "type": "integer"
+                },
+                "personalProvidersSkipped": {
                     "type": "integer"
                 },
                 "scanned": {
@@ -26020,6 +26553,9 @@ const docTemplate = `{
                 },
                 "source": {
                     "type": "string"
+                },
+                "userSettingsImported": {
+                    "type": "integer"
                 }
             }
         },

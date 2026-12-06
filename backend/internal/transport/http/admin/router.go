@@ -18,6 +18,8 @@ func (m *Module) RegisterRoutes(adminGroup *gin.RouterGroup, gate middleware.Fea
 	adminGroup.POST("/logs/cleanup", m.Handler.CleanupLogs)
 	adminGroup.GET("/conversations/export", m.Handler.ExportConversations)
 	adminGroup.POST("/conversations/import/openwebui", m.Handler.ImportOpenWebUIConversations)
+	adminGroup.POST("/llm/import/openwebui", m.Handler.ImportOpenWebUILLM)
+	adminGroup.POST("/openwebui/import", m.Handler.ImportOpenWebUI)
 
 	billingGating := adminGroup.Group("", gate.Require("billingGating"))
 	billingGating.GET("/payment-orders", m.Handler.ListPaymentOrders)

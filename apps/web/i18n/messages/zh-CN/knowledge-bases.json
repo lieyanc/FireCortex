@@ -10,6 +10,7 @@
     "saveFailed": "知识库开关保存失败"
   },
   "create": "新建",
+  "import": "导入",
   "localFiles": "本地资料",
   "localFilesTitle": "本地资料",
   "localFilesDescription": "管理供内置知识库复用的平台资料。",

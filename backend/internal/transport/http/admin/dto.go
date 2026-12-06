@@ -68,8 +68,28 @@ type ImportOpenWebUIUsersRequest struct {
 // ImportOpenWebUIConversationsRequest 从 OpenWebUI 数据库导入对话历史请求。
 type ImportOpenWebUIConversationsRequest struct {
 	DSN        string `json:"dsn" binding:"required,max=2048"`
+	DataDir    string `json:"dataDir,omitempty" binding:"max=1024"`
 	RecentDays *int   `json:"recentDays,omitempty"`
 	DryRun     bool   `json:"dryRun,omitempty"`
+}
+
+// ImportOpenWebUILLMRequest 从 OpenWebUI 数据库导入上游与模型请求。
+type ImportOpenWebUILLMRequest struct {
+	DSN              string `json:"dsn" binding:"required,max=2048"`
+	SyncRemoteModels *bool  `json:"syncRemoteModels,omitempty"`
+	DryRun           bool   `json:"dryRun,omitempty"`
+}
+
+// ImportOpenWebUIRequest 从 OpenWebUI 数据库全量或按需导入多类型数据请求。
+type ImportOpenWebUIRequest struct {
+	DSN              string   `json:"dsn" binding:"required,max=2048"`
+	DataDir          string   `json:"dataDir,omitempty" binding:"max=1024"`
+	Scopes           []string `json:"scopes,omitempty"`
+	CreditMultiplier *float64 `json:"creditMultiplier,omitempty"`
+	RecentDays       *int     `json:"recentDays,omitempty"`
+	SyncRemoteModels *bool    `json:"syncRemoteModels,omitempty"`
+	SyncMCPTools     bool     `json:"syncMCPTools,omitempty"`
+	DryRun           bool     `json:"dryRun,omitempty"`
 }
 
 // CleanupLogsRequest 管理员日志清理请求。
@@ -200,10 +220,19 @@ type ImportOpenWebUIUsersResponse struct {
 	DedupeRule                  string `json:"dedupeRule"`
 	Scanned                     int    `json:"scanned"`
 	Imported                    int    `json:"imported"`
+	PasswordsPreserved          int    `json:"passwordsPreserved"`
 	SkippedExistingEmail        int    `json:"skippedExistingEmail"`
 	SkippedDuplicateSourceEmail int    `json:"skippedDuplicateSourceEmail"`
 	SkippedInvalidEmail         int    `json:"skippedInvalidEmail"`
 	SkippedInvalidRow           int    `json:"skippedInvalidRow"`
+	GroupsScanned               int    `json:"groupsScanned"`
+	GroupsCreated               int    `json:"groupsCreated"`
+	GroupsMatched               int    `json:"groupsMatched"`
+	GroupMembersAdded           int    `json:"groupMembersAdded"`
+	UserSettingsImported        int    `json:"userSettingsImported"`
+	PersonalProvidersCreated    int    `json:"personalProvidersCreated"`
+	PersonalProvidersMatched    int    `json:"personalProvidersMatched"`
+	PersonalProvidersSkipped    int    `json:"personalProvidersSkipped"`
 }
 
 // ImportOpenWebUIConversationsResponse 从 OpenWebUI 导入对话历史响应。
@@ -216,11 +245,100 @@ type ImportOpenWebUIConversationsResponse struct {
 	Scanned                     int        `json:"scanned"`
 	Imported                    int        `json:"imported"`
 	ImportedMessages            int        `json:"importedMessages"`
+	ProjectsCreated             int        `json:"projectsCreated"`
+	ProjectsMatched             int        `json:"projectsMatched"`
+	SharesCreated               int        `json:"sharesCreated"`
+	FeedbacksImported           int        `json:"feedbacksImported"`
+	AttachmentsImported         int        `json:"attachmentsImported"`
 	SkippedOutsideTimeRange     int        `json:"skippedOutsideTimeRange"`
 	SkippedExistingConversation int        `json:"skippedExistingConversation"`
 	SkippedUnmatchedUser        int        `json:"skippedUnmatchedUser"`
 	SkippedEmptyConversation    int        `json:"skippedEmptyConversation"`
 	SkippedInvalidRow           int        `json:"skippedInvalidRow"`
+}
+
+// ImportOpenWebUILLMResponse 从 OpenWebUI 导入上游与模型响应。
+type ImportOpenWebUILLMResponse struct {
+	Source                       string `json:"source"`
+	DedupeField                  string `json:"dedupeField"`
+	DedupeRule                   string `json:"dedupeRule"`
+	SyncRemoteModels             bool   `json:"syncRemoteModels"`
+	UpstreamsScanned             int    `json:"upstreamsScanned"`
+	UpstreamsCreated             int    `json:"upstreamsCreated"`
+	UpstreamsMatched             int    `json:"upstreamsMatched"`
+	UpstreamsSkippedInvalid      int    `json:"upstreamsSkippedInvalid"`
+	UpstreamsMissingAPIKey       int    `json:"upstreamsMissingAPIKey"`
+	UpstreamsRemoteSynced        int    `json:"upstreamsRemoteSynced"`
+	UpstreamsRemoteSyncFailed    int    `json:"upstreamsRemoteSyncFailed"`
+	ModelsScanned                int    `json:"modelsScanned"`
+	ModelsCreated                int    `json:"modelsCreated"`
+	ModelsMatched                int    `json:"modelsMatched"`
+	ModelsSkippedInvalid         int    `json:"modelsSkippedInvalid"`
+	ModelsUnbound                int    `json:"modelsUnbound"`
+	ModelIconsUploaded           int    `json:"modelIconsUploaded"`
+	DisplayGroupsCreated         int    `json:"displayGroupsCreated"`
+	RoutesCreated                int    `json:"routesCreated"`
+	RoutesMatched                int    `json:"routesMatched"`
+	GroupsCreated                int    `json:"groupsCreated"`
+	ModelPermissionBindingsAdded int    `json:"modelPermissionBindingsAdded"`
+}
+
+// ImportOpenWebUIEntitySummaryResponse 单类资源通用导入摘要响应。
+type ImportOpenWebUIEntitySummaryResponse struct {
+	Scanned       int `json:"scanned"`
+	Created       int `json:"created"`
+	Matched       int `json:"matched"`
+	Skipped       int `json:"skipped"`
+	UnmatchedUser int `json:"unmatchedUser"`
+}
+
+// ImportOpenWebUIKnowledgeSummaryResponse OpenWebUI 知识库与文件导入摘要响应。
+type ImportOpenWebUIKnowledgeSummaryResponse struct {
+	KnowledgeScanned int `json:"knowledgeScanned"`
+	KnowledgeCreated int `json:"knowledgeCreated"`
+	KnowledgeMatched int `json:"knowledgeMatched"`
+	KnowledgeSkipped int `json:"knowledgeSkipped"`
+	UnmatchedUser    int `json:"unmatchedUser"`
+	FilesScanned     int `json:"filesScanned"`
+	FilesImported    int `json:"filesImported"`
+	FilesReused      int `json:"filesReused"`
+	FilesSkipped     int `json:"filesSkipped"`
+}
+
+// ImportOpenWebUIMCPSummaryResponse OpenWebUI MCP 工具服务器导入摘要响应。
+type ImportOpenWebUIMCPSummaryResponse struct {
+	Scanned        int `json:"scanned"`
+	Created        int `json:"created"`
+	Matched        int `json:"matched"`
+	Skipped        int `json:"skipped"`
+	ToolsSynced    int `json:"toolsSynced"`
+	ToolSyncFailed int `json:"toolSyncFailed"`
+}
+
+// ImportOpenWebUISettingsSummaryResponse OpenWebUI 系统设置导入摘要响应。
+type ImportOpenWebUISettingsSummaryResponse struct {
+	Scanned     int      `json:"scanned"`
+	Updated     int      `json:"updated"`
+	Skipped     int      `json:"skipped"`
+	UpdatedKeys []string `json:"updatedKeys"`
+}
+
+// ImportOpenWebUIResponse OpenWebUI 统一多数据类型导入响应。
+type ImportOpenWebUIResponse struct {
+	Source          string                                   `json:"source"`
+	DryRun          bool                                     `json:"dryRun"`
+	Scopes          []string                                 `json:"scopes"`
+	Users           *ImportOpenWebUIUsersResponse            `json:"users,omitempty"`
+	LLM             *ImportOpenWebUILLMResponse              `json:"llm,omitempty"`
+	Prompts         *ImportOpenWebUIEntitySummaryResponse    `json:"prompts,omitempty"`
+	Skills          *ImportOpenWebUIEntitySummaryResponse    `json:"skills,omitempty"`
+	Memories        *ImportOpenWebUIEntitySummaryResponse    `json:"memories,omitempty"`
+	KnowledgeBases  *ImportOpenWebUIKnowledgeSummaryResponse `json:"knowledgeBases,omitempty"`
+	MCPServers      *ImportOpenWebUIMCPSummaryResponse       `json:"mcpServers,omitempty"`
+	Announcements   *ImportOpenWebUIEntitySummaryResponse    `json:"announcements,omitempty"`
+	SystemSettings  *ImportOpenWebUISettingsSummaryResponse  `json:"systemSettings,omitempty"`
+	RedemptionCodes *ImportOpenWebUIEntitySummaryResponse    `json:"redemptionCodes,omitempty"`
+	Conversations   *ImportOpenWebUIConversationsResponse    `json:"conversations,omitempty"`
 }
 
 // AuthEventResponse 认证事件响应。
@@ -623,6 +741,18 @@ type ImportOpenWebUIConversationsResponseDoc struct {
 	Data     ImportOpenWebUIConversationsResponse `json:"data"`
 }
 
+// ImportOpenWebUILLMResponseDoc 从 OpenWebUI 导入上游与模型响应。
+type ImportOpenWebUILLMResponseDoc struct {
+	ErrorMsg string                     `json:"errorMsg"`
+	Data     ImportOpenWebUILLMResponse `json:"data"`
+}
+
+// ImportOpenWebUIResponseDoc OpenWebUI 统一导入响应文档。
+type ImportOpenWebUIResponseDoc struct {
+	ErrorMsg string                  `json:"errorMsg"`
+	Data     ImportOpenWebUIResponse `json:"data"`
+}
+
 // UserAuthEventListResponseDoc 用户认证事件分页响应。
 type UserAuthEventListResponseDoc struct {
 	ErrorMsg string `json:"errorMsg"`
@@ -793,10 +923,19 @@ func toImportOpenWebUIUsersResponse(result *appadmin.OpenWebUIImportResult) Impo
 		DedupeRule:                  result.DedupeRule,
 		Scanned:                     result.Scanned,
 		Imported:                    result.Imported,
+		PasswordsPreserved:          result.PasswordsPreserved,
 		SkippedExistingEmail:        result.SkippedExistingEmail,
 		SkippedDuplicateSourceEmail: result.SkippedDuplicateSourceEmail,
 		SkippedInvalidEmail:         result.SkippedInvalidEmail,
 		SkippedInvalidRow:           result.SkippedInvalidRow,
+		GroupsScanned:               result.GroupsScanned,
+		GroupsCreated:               result.GroupsCreated,
+		GroupsMatched:               result.GroupsMatched,
+		GroupMembersAdded:           result.GroupMembersAdded,
+		UserSettingsImported:        result.UserSettingsImported,
+		PersonalProvidersCreated:    result.PersonalProvidersCreated,
+		PersonalProvidersMatched:    result.PersonalProvidersMatched,
+		PersonalProvidersSkipped:    result.PersonalProvidersSkipped,
 	}
 }
 
@@ -813,12 +952,128 @@ func toImportOpenWebUIConversationsResponse(result *appadmin.OpenWebUIConversati
 		Scanned:                     result.Scanned,
 		Imported:                    result.Imported,
 		ImportedMessages:            result.ImportedMessages,
+		ProjectsCreated:             result.ProjectsCreated,
+		ProjectsMatched:             result.ProjectsMatched,
+		SharesCreated:               result.SharesCreated,
+		FeedbacksImported:           result.FeedbacksImported,
+		AttachmentsImported:         result.AttachmentsImported,
 		SkippedOutsideTimeRange:     result.SkippedOutsideTimeRange,
 		SkippedExistingConversation: result.SkippedExistingConversation,
 		SkippedUnmatchedUser:        result.SkippedUnmatchedUser,
 		SkippedEmptyConversation:    result.SkippedEmptyConversation,
 		SkippedInvalidRow:           result.SkippedInvalidRow,
 	}
+}
+
+func toImportOpenWebUILLMResponse(result *appadmin.OpenWebUILLMImportResult) ImportOpenWebUILLMResponse {
+	if result == nil {
+		return ImportOpenWebUILLMResponse{}
+	}
+	return ImportOpenWebUILLMResponse{
+		Source:                       result.Source,
+		DedupeField:                  result.DedupeField,
+		DedupeRule:                   result.DedupeRule,
+		SyncRemoteModels:             result.SyncRemoteModels,
+		UpstreamsScanned:             result.UpstreamsScanned,
+		UpstreamsCreated:             result.UpstreamsCreated,
+		UpstreamsMatched:             result.UpstreamsMatched,
+		UpstreamsSkippedInvalid:      result.UpstreamsSkippedInvalid,
+		UpstreamsMissingAPIKey:       result.UpstreamsMissingAPIKey,
+		UpstreamsRemoteSynced:        result.UpstreamsRemoteSynced,
+		UpstreamsRemoteSyncFailed:    result.UpstreamsRemoteSyncFailed,
+		ModelsScanned:                result.ModelsScanned,
+		ModelsCreated:                result.ModelsCreated,
+		ModelsMatched:                result.ModelsMatched,
+		ModelsSkippedInvalid:         result.ModelsSkippedInvalid,
+		ModelsUnbound:                result.ModelsUnbound,
+		ModelIconsUploaded:           result.ModelIconsUploaded,
+		DisplayGroupsCreated:         result.DisplayGroupsCreated,
+		RoutesCreated:                result.RoutesCreated,
+		RoutesMatched:                result.RoutesMatched,
+		GroupsCreated:                result.GroupsCreated,
+		ModelPermissionBindingsAdded: result.ModelPermissionBindingsAdded,
+	}
+}
+
+func toImportOpenWebUIEntitySummaryResponse(item *appadmin.OpenWebUIEntityImportSummary) *ImportOpenWebUIEntitySummaryResponse {
+	if item == nil {
+		return nil
+	}
+	return &ImportOpenWebUIEntitySummaryResponse{
+		Scanned:       item.Scanned,
+		Created:       item.Created,
+		Matched:       item.Matched,
+		Skipped:       item.Skipped,
+		UnmatchedUser: item.UnmatchedUser,
+	}
+}
+
+func toImportOpenWebUIResponse(result *appadmin.OpenWebUIFullImportResult) ImportOpenWebUIResponse {
+	if result == nil {
+		return ImportOpenWebUIResponse{}
+	}
+	scopes := result.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+	resp := ImportOpenWebUIResponse{
+		Source:          result.Source,
+		DryRun:          result.DryRun,
+		Scopes:          scopes,
+		Prompts:         toImportOpenWebUIEntitySummaryResponse(result.Prompts),
+		Skills:          toImportOpenWebUIEntitySummaryResponse(result.Skills),
+		Memories:        toImportOpenWebUIEntitySummaryResponse(result.Memories),
+		Announcements:   toImportOpenWebUIEntitySummaryResponse(result.Announcements),
+		RedemptionCodes: toImportOpenWebUIEntitySummaryResponse(result.RedemptionCodes),
+	}
+	if result.Users != nil {
+		v := toImportOpenWebUIUsersResponse(result.Users)
+		resp.Users = &v
+	}
+	if result.LLM != nil {
+		v := toImportOpenWebUILLMResponse(result.LLM)
+		resp.LLM = &v
+	}
+	if result.KnowledgeBases != nil {
+		resp.KnowledgeBases = &ImportOpenWebUIKnowledgeSummaryResponse{
+			KnowledgeScanned: result.KnowledgeBases.KnowledgeScanned,
+			KnowledgeCreated: result.KnowledgeBases.KnowledgeCreated,
+			KnowledgeMatched: result.KnowledgeBases.KnowledgeMatched,
+			KnowledgeSkipped: result.KnowledgeBases.KnowledgeSkipped,
+			UnmatchedUser:    result.KnowledgeBases.UnmatchedUser,
+			FilesScanned:     result.KnowledgeBases.FilesScanned,
+			FilesImported:    result.KnowledgeBases.FilesImported,
+			FilesReused:      result.KnowledgeBases.FilesReused,
+			FilesSkipped:     result.KnowledgeBases.FilesSkipped,
+		}
+	}
+	if result.MCPServers != nil {
+		resp.MCPServers = &ImportOpenWebUIMCPSummaryResponse{
+			Scanned:        result.MCPServers.Scanned,
+			Created:        result.MCPServers.Created,
+			Matched:        result.MCPServers.Matched,
+			Skipped:        result.MCPServers.Skipped,
+			ToolsSynced:    result.MCPServers.ToolsSynced,
+			ToolSyncFailed: result.MCPServers.ToolSyncFailed,
+		}
+	}
+	if result.SystemSettings != nil {
+		keys := result.SystemSettings.UpdatedKeys
+		if keys == nil {
+			keys = []string{}
+		}
+		resp.SystemSettings = &ImportOpenWebUISettingsSummaryResponse{
+			Scanned:     result.SystemSettings.Scanned,
+			Updated:     result.SystemSettings.Updated,
+			Skipped:     result.SystemSettings.Skipped,
+			UpdatedKeys: keys,
+		}
+	}
+	if result.Conversations != nil {
+		v := toImportOpenWebUIConversationsResponse(result.Conversations)
+		resp.Conversations = &v
+	}
+	return resp
 }
 
 func toAuthEventResponse(e domainuser.AuthEvent, label appadmin.UserLabel) AuthEventResponse {

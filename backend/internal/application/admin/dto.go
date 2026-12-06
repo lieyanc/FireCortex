@@ -45,15 +45,25 @@ type OpenWebUIImportResult struct {
 	DedupeRule                  string
 	Scanned                     int
 	Imported                    int
+	PasswordsPreserved          int
 	SkippedExistingEmail        int
 	SkippedDuplicateSourceEmail int
 	SkippedInvalidEmail         int
 	SkippedInvalidRow           int
+	GroupsScanned               int
+	GroupsCreated               int
+	GroupsMatched               int
+	GroupMembersAdded           int
+	UserSettingsImported        int
+	PersonalProvidersCreated    int
+	PersonalProvidersMatched    int
+	PersonalProvidersSkipped    int
 }
 
 // OpenWebUIConversationImportInput 描述 OpenWebUI 对话历史导入参数。
 type OpenWebUIConversationImportInput struct {
 	DSN        string
+	DataDir    string
 	RecentDays *int
 	DryRun     bool
 }
@@ -68,11 +78,119 @@ type OpenWebUIConversationImportResult struct {
 	Scanned                     int
 	Imported                    int
 	ImportedMessages            int
+	ProjectsCreated             int
+	ProjectsMatched             int
+	SharesCreated               int
+	FeedbacksImported           int
+	AttachmentsImported         int
 	SkippedOutsideTimeRange     int
 	SkippedExistingConversation int
 	SkippedUnmatchedUser        int
 	SkippedEmptyConversation    int
 	SkippedInvalidRow           int
+}
+
+// OpenWebUILLMImportInput 描述 OpenWebUI 上游与模型导入参数。
+type OpenWebUILLMImportInput struct {
+	DSN              string
+	SyncRemoteModels bool
+	DryRun           bool
+}
+
+// OpenWebUILLMImportResult 描述 OpenWebUI 上游与模型导入结果。
+type OpenWebUILLMImportResult struct {
+	Source                       string
+	DedupeField                  string
+	DedupeRule                   string
+	SyncRemoteModels             bool
+	UpstreamsScanned             int
+	UpstreamsCreated             int
+	UpstreamsMatched             int
+	UpstreamsSkippedInvalid      int
+	UpstreamsMissingAPIKey       int
+	UpstreamsRemoteSynced        int
+	UpstreamsRemoteSyncFailed    int
+	ModelsScanned                int
+	ModelsCreated                int
+	ModelsMatched                int
+	ModelsSkippedInvalid         int
+	ModelsUnbound                int
+	ModelIconsUploaded           int
+	DisplayGroupsCreated         int
+	RoutesCreated                int
+	RoutesMatched                int
+	GroupsCreated                int
+	ModelPermissionBindingsAdded int
+}
+
+// OpenWebUIEntityImportSummary 描述单类工作区/系统资源的通用导入计数摘要。
+type OpenWebUIEntityImportSummary struct {
+	Scanned       int
+	Created       int
+	Matched       int
+	Skipped       int
+	UnmatchedUser int
+}
+
+// OpenWebUIKnowledgeImportSummary 描述 OpenWebUI 知识库与文件导入计数摘要。
+type OpenWebUIKnowledgeImportSummary struct {
+	KnowledgeScanned int
+	KnowledgeCreated int
+	KnowledgeMatched int
+	KnowledgeSkipped int
+	UnmatchedUser    int
+	FilesScanned     int
+	FilesImported    int
+	FilesReused      int
+	FilesSkipped     int
+}
+
+// OpenWebUIMCPImportSummary 描述 OpenWebUI MCP 工具服务器导入计数摘要。
+type OpenWebUIMCPImportSummary struct {
+	Scanned        int
+	Created        int
+	Matched        int
+	Skipped        int
+	ToolsSynced    int
+	ToolSyncFailed int
+}
+
+// OpenWebUISettingsImportSummary 描述 OpenWebUI 全局系统设置导入计数摘要。
+type OpenWebUISettingsImportSummary struct {
+	Scanned     int
+	Updated     int
+	Skipped     int
+	UpdatedKeys []string
+}
+
+// OpenWebUIFullImportInput 描述 OpenWebUI 全量/按需多数据类型导入参数。
+type OpenWebUIFullImportInput struct {
+	DSN              string
+	DataDir          string
+	Scopes           []string
+	CreditMultiplier float64
+	RecentDays       *int
+	SyncRemoteModels bool
+	SyncMCPTools     bool
+	DryRun           bool
+}
+
+// OpenWebUIFullImportResult 描述 OpenWebUI 全量/按需多数据类型导入结果。
+type OpenWebUIFullImportResult struct {
+	Source          string
+	DryRun          bool
+	Scopes          []string
+	Users           *OpenWebUIImportResult
+	LLM             *OpenWebUILLMImportResult
+	Prompts         *OpenWebUIEntityImportSummary
+	Skills          *OpenWebUIEntityImportSummary
+	Memories        *OpenWebUIEntityImportSummary
+	KnowledgeBases  *OpenWebUIKnowledgeImportSummary
+	MCPServers      *OpenWebUIMCPImportSummary
+	Announcements   *OpenWebUIEntityImportSummary
+	SystemSettings  *OpenWebUISettingsImportSummary
+	RedemptionCodes *OpenWebUIEntityImportSummary
+	Conversations   *OpenWebUIConversationImportResult
 }
 
 // UserResult 用户响应数据（内部传输，不携带序列化标记）。

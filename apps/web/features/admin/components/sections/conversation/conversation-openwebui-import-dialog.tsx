@@ -61,6 +61,7 @@ export function ConversationOpenWebUIImportDialog({
   const t = useTranslations("adminConversation.openWebUIImport");
   const multiUser = useFeature("multiUser");
   const [dsn, setDsn] = React.useState("");
+  const [dataDir, setDataDir] = React.useState("");
   const [recentDays, setRecentDays] = React.useState("");
   const previewReady = result !== null;
   const parsedRecentDays = React.useMemo(() => parseOptionalRecentDays(recentDays), [recentDays]);
@@ -70,11 +71,19 @@ export function ConversationOpenWebUIImportDialog({
       return;
     }
     setDsn("");
+    setDataDir("");
     setRecentDays("");
   }, [open]);
 
   function handleDSNChange(value: string) {
     setDsn(value);
+    if (result) {
+      onPreviewReset();
+    }
+  }
+
+  function handleDataDirChange(value: string) {
+    setDataDir(value);
     if (result) {
       onPreviewReset();
     }
@@ -94,6 +103,7 @@ export function ConversationOpenWebUIImportDialog({
     }
     await onSubmit({
       dsn: dsn.trim(),
+      ...(dataDir.trim() ? { dataDir: dataDir.trim() } : {}),
       ...(parsedRecentDays.value !== undefined ? { recentDays: parsedRecentDays.value } : {}),
       dryRun: !previewReady,
     });
@@ -132,6 +142,21 @@ export function ConversationOpenWebUIImportDialog({
                   disabled={pending}
                   autoComplete="off"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="openwebui-conversation-datadir" className="text-xs font-normal text-muted-foreground">
+                  {t("dataDirLabel")}
+                </Label>
+                <Input
+                  id="openwebui-conversation-datadir"
+                  value={dataDir}
+                  onChange={(event) => handleDataDirChange(event.target.value)}
+                  placeholder={t("dataDirPlaceholder")}
+                  disabled={pending}
+                  autoComplete="off"
+                />
+                <p className="text-xs text-muted-foreground">{t("dataDirHint")}</p>
               </div>
 
               <div className="space-y-2">
@@ -190,6 +215,15 @@ export function ConversationOpenWebUIImportDialog({
                     <span>{t("summary.scanned", { count: result.scanned })}</span>
                     <span>{t("summary.imported", { count: result.imported })}</span>
                     <span>{t("summary.importedMessages", { count: result.importedMessages })}</span>
+                    <span>{t("summary.projectsCreated", { count: result.projectsCreated })}</span>
+                    {result.projectsMatched > 0 ? (
+                      <span>{t("summary.projectsMatched", { count: result.projectsMatched })}</span>
+                    ) : null}
+                    {multiUser || result.sharesCreated > 0 ? (
+                      <span>{t("summary.sharesCreated", { count: result.sharesCreated })}</span>
+                    ) : null}
+                    <span>{t("summary.feedbacksImported", { count: result.feedbacksImported })}</span>
+                    <span>{t("summary.attachmentsImported", { count: result.attachmentsImported })}</span>
                     <span>{t("summary.skippedOutsideTimeRange", { count: result.skippedOutsideTimeRange })}</span>
                     <span>{t("summary.skippedExistingConversation", { count: result.skippedExistingConversation })}</span>
                     {multiUser || result.skippedUnmatchedUser > 0 ? (

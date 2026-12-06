@@ -17,6 +17,8 @@ type chatRow struct {
 	Title        string `gorm:"column:title"`
 	ChatJSON     string `gorm:"column:chat_json"`
 	MetaJSON     string `gorm:"column:meta_json"`
+	FolderID     string `gorm:"column:folder_id"`
+	ShareID      string `gorm:"column:share_id"`
 	Archived     bool   `gorm:"column:archived"`
 	Pinned       bool   `gorm:"column:pinned"`
 	CreatedAtRaw string `gorm:"column:created_at_raw"`
@@ -35,6 +37,8 @@ type chatQueryOptions struct {
 	HasUser      bool
 	HasTitle     bool
 	HasMeta      bool
+	HasFolderID  bool
+	HasShareID   bool
 	HasArchived  bool
 	HasPinned    bool
 	HasCreatedAt bool
@@ -81,6 +85,8 @@ func (RowLoader) LoadOpenWebUIChats(ctx context.Context, dsn string, cutoff *tim
 			Title:        row.Title,
 			ChatJSON:     row.ChatJSON,
 			MetaJSON:     row.MetaJSON,
+			FolderID:     strings.TrimSpace(row.FolderID),
+			ShareID:      strings.TrimSpace(row.ShareID),
 			Archived:     row.Archived,
 			Pinned:       row.Pinned,
 			CreatedAtRaw: row.CreatedAtRaw,
@@ -99,6 +105,8 @@ func inspectChatQueryOptions(migrator gorm.Migrator) chatQueryOptions {
 		HasUser:      migrator.HasTable("user"),
 		HasTitle:     migrator.HasColumn("chat", "title"),
 		HasMeta:      migrator.HasColumn("chat", "meta"),
+		HasFolderID:  migrator.HasColumn("chat", "folder_id"),
+		HasShareID:   migrator.HasColumn("chat", "share_id"),
 		HasArchived:  migrator.HasColumn("chat", "archived"),
 		HasPinned:    migrator.HasColumn("chat", "pinned"),
 		HasCreatedAt: migrator.HasColumn("chat", "created_at"),
@@ -178,6 +186,14 @@ func buildChatImportQuery(opts chatQueryOptions, cutoff *time.Time) (string, []a
 	if opts.HasMeta {
 		metaExpr = `COALESCE(CAST(c.meta AS TEXT), '')`
 	}
+	folderIDExpr := `''`
+	if opts.HasFolderID {
+		folderIDExpr = `COALESCE(CAST(c.folder_id AS TEXT), '')`
+	}
+	shareIDExpr := `''`
+	if opts.HasShareID {
+		shareIDExpr = `COALESCE(CAST(c.share_id AS TEXT), '')`
+	}
 	archivedExpr := `FALSE`
 	if opts.HasArchived {
 		archivedExpr = `COALESCE(c.archived, FALSE)`
@@ -202,6 +218,8 @@ func buildChatImportQuery(opts chatQueryOptions, cutoff *time.Time) (string, []a
        %s AS title,
        COALESCE(CAST(c.chat AS TEXT), '') AS chat_json,
        %s AS meta_json,
+       %s AS folder_id,
+       %s AS share_id,
        %s AS archived,
        %s AS pinned,
        %s AS created_at_raw,
@@ -210,6 +228,8 @@ FROM "chat" AS c%s`,
 		userEmailExpr,
 		titleExpr,
 		metaExpr,
+		folderIDExpr,
+		shareIDExpr,
 		archivedExpr,
 		pinnedExpr,
 		createdAtExpr,

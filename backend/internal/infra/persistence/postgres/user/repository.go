@@ -454,6 +454,12 @@ func (r *Repo) ImportUsersWithCredentialsAndBalances(ctx context.Context, record
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, record := range records {
 			dbUser := toModelUser(&record.User)
+			if !record.User.CreatedAt.IsZero() {
+				dbUser.CreatedAt = record.User.CreatedAt
+			}
+			if !record.User.UpdatedAt.IsZero() {
+				dbUser.UpdatedAt = record.User.UpdatedAt
+			}
 			if err := tx.Create(dbUser).Error; err != nil {
 				return translateError(err)
 			}

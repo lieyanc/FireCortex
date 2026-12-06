@@ -90,11 +90,11 @@ export function UserOpenWebUIImportDialog({
 
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-2">
-              <div className="flex items-center gap-3 rounded-md bg-muted/45 px-3 py-2">
-                <Database className="size-3.5 shrink-0 text-foreground" />
+              <div className="flex items-start gap-3 rounded-md bg-muted/45 px-3 py-2">
+                <Database className="mt-0.5 size-3.5 shrink-0 text-foreground" />
                 <div className="min-w-0 space-y-0.5">
-                  <div className="truncate text-xs font-medium text-foreground">{t("dedupeTitle")}</div>
-                  <div className="truncate text-xs text-muted-foreground">{t("dedupeDescription")}</div>
+                  <div className="text-xs font-medium text-foreground">{t("dedupeTitle")}</div>
+                  <div className="text-xs text-muted-foreground">{t("dedupeDescription")}</div>
                 </div>
               </div>
 
@@ -129,13 +129,32 @@ export function UserOpenWebUIImportDialog({
               </div>
 
               {result ? (
-                <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/45 p-3 text-xs text-muted-foreground">
-                  <span>{t("summary.scanned", { count: result.scanned })}</span>
-                  <span>{t("summary.imported", { count: result.imported })}</span>
-                  <span>{t("summary.skippedExistingEmail", { count: result.skippedExistingEmail })}</span>
-                  <span>{t("summary.skippedDuplicateSourceEmail", { count: result.skippedDuplicateSourceEmail })}</span>
-                  <span>{t("summary.skippedInvalidEmail", { count: result.skippedInvalidEmail })}</span>
-                  <span>{t("summary.skippedInvalidRow", { count: result.skippedInvalidRow })}</span>
+                <div className="space-y-2 rounded-md bg-muted/45 p-3 text-xs text-muted-foreground">
+                  <div className="grid grid-cols-2 gap-2">
+                    <span>{t("summary.scanned", { count: result.scanned })}</span>
+                    <span>{t("summary.imported", { count: result.imported })}</span>
+                    <span>{t("summary.passwordsPreserved", { count: result.passwordsPreserved })}</span>
+                    <span>{t("summary.userSettingsImported", { count: result.userSettingsImported })}</span>
+                    <span>{t("summary.skippedExistingEmail", { count: result.skippedExistingEmail })}</span>
+                    <span>{t("summary.skippedDuplicateSourceEmail", { count: result.skippedDuplicateSourceEmail })}</span>
+                    <span>{t("summary.skippedInvalidEmail", { count: result.skippedInvalidEmail })}</span>
+                    <span>{t("summary.skippedInvalidRow", { count: result.skippedInvalidRow })}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
+                    <span>{t("summary.groupsScanned", { count: result.groupsScanned })}</span>
+                    <span>{t("summary.groupsCreated", { count: result.groupsCreated })}</span>
+                    <span>{t("summary.groupsMatched", { count: result.groupsMatched })}</span>
+                    <span>{t("summary.groupMembersAdded", { count: result.groupMembersAdded })}</span>
+                  </div>
+                  {result.personalProvidersCreated > 0 || result.personalProvidersMatched > 0 || result.personalProvidersSkipped > 0 ? (
+                    <div className="grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
+                      <span>{t("summary.personalProvidersCreated", { count: result.personalProvidersCreated })}</span>
+                      <span>{t("summary.personalProvidersMatched", { count: result.personalProvidersMatched })}</span>
+                      {result.personalProvidersSkipped > 0 ? (
+                        <span>{t("summary.personalProvidersSkipped", { count: result.personalProvidersSkipped })}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

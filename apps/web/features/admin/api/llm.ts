@@ -2,6 +2,10 @@ import { authedRequest } from "@/shared/api/authed-client";
 import { pathParam } from "@/shared/api/http-client";
 import type { PagePayload } from "@/shared/api/common-types";
 import type {
+  ImportOpenWebUILLMData,
+  ImportOpenWebUILLMRequest,
+} from "@/features/admin/api/admin-types";
+import type {
   AdminBatchDeleteData,
   AdminBatchDeleteRequest,
   AdminLLMSetting,
@@ -726,6 +730,25 @@ export async function updateAdminLLMSetting(
   return authedRequest<AdminLLMSetting>(
     `/api/v1/admin/llm/settings/${pathParam(key)}`,
     { method: "PATCH", accessToken, body: { value } },
+    true,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// OpenWebUI import
+// ---------------------------------------------------------------------------
+
+export async function importOpenWebUILLM(
+  accessToken: string,
+  payload: ImportOpenWebUILLMRequest,
+): Promise<ImportOpenWebUILLMData> {
+  return authedRequest<ImportOpenWebUILLMData>(
+    "/api/v1/admin/llm/import/openwebui",
+    {
+      method: "POST",
+      accessToken,
+      body: payload,
+    },
     true,
   );
 }

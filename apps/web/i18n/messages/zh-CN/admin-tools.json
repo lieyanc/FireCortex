@@ -75,6 +75,7 @@
     "searchServers": "搜索服务名称、地址",
     "searchTools": "搜索工具名称、描述",
     "add": "新增",
+    "import": "导入",
     "sync": "同步",
     "syncTools": "同步工具",
     "editServer": "编辑服务",

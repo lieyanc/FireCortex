@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Edit3, Pin, Plus, Trash2 } from "lucide-react";
+import { Edit3, Pin, Plus, Trash2, Upload } from "lucide-react";
 
 import {
   AlertDialog,
@@ -55,6 +55,8 @@ import type {
   CreateAdminAnnouncementRequest,
 } from "@/features/admin/api/announcements-types";
 import { useAdminAnnouncements } from "@/features/admin/hooks/use-admin-announcements";
+import { useAdminAnnouncementsOpenWebUIImport } from "@/features/admin/hooks/use-admin-announcements-openwebui-import";
+import { OpenWebUIImportDialog } from "@/features/admin/components/shared/openwebui-import-dialog";
 import {
   type AdminAnnouncementType,
   normalizeAdminAnnouncementType as normalizeAnnouncementType,
@@ -202,6 +204,14 @@ export function AdminAnnouncementsPage() {
     deleteAnnouncement,
     notifyInvalidPriority,
   } = useAdminAnnouncements();
+  const {
+    openWebUIImportOpen,
+    setOpenWebUIImportOpen,
+    openWebUIImportPending,
+    openWebUIImportResult,
+    setOpenWebUIImportResult,
+    handleImportOpenWebUI,
+  } = useAdminAnnouncementsOpenWebUIImport({ onImported: load });
   const [form, setForm] = React.useState<AnnouncementForm>(emptyForm);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<AdminAnnouncementDTO | null>(null);
@@ -348,6 +358,19 @@ export function AdminAnnouncementsPage() {
           loading={loading || saving}
           onRefresh={load}
         >
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setOpenWebUIImportResult(null);
+              setOpenWebUIImportOpen(true);
+            }}
+            disabled={loading || saving || openWebUIImportPending}
+          >
+            <Upload className="size-3.5 stroke-1" />
+            {t("import")}
+          </Button>
           <Button type="button" size="sm" onClick={openCreate} disabled={loading || saving}>
             <Plus className="size-3.5 stroke-1" />
             {t("create")}
@@ -603,6 +626,23 @@ export function AdminAnnouncementsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <OpenWebUIImportDialog
+        open={openWebUIImportOpen}
+        pending={openWebUIImportPending}
+        result={openWebUIImportResult}
+        lockedScopes={["announcements"]}
+        onOpenChange={(open) => {
+          if (!open && openWebUIImportPending) {
+            return;
+          }
+          setOpenWebUIImportOpen(open);
+          if (!open) {
+            setOpenWebUIImportResult(null);
+          }
+        }}
+        onPreviewReset={() => setOpenWebUIImportResult(null)}
+        onSubmit={handleImportOpenWebUI}
+      />
     </div>
   );
 }

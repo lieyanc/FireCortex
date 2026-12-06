@@ -19,8 +19,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConversationOpenWebUIImportDialog } from "@/features/admin/components/sections/conversation/conversation-openwebui-import-dialog";
 import { ConversationPromptPresetsSection } from "@/features/admin/components/sections/conversation/conversation-prompt-presets";
+import { OpenWebUIImportDialog } from "@/features/admin/components/shared/openwebui-import-dialog";
 import { useAdminConversationExport } from "@/features/admin/hooks/use-admin-conversation-export";
 import { useAdminConversationOpenWebUIImport } from "@/features/admin/hooks/use-admin-conversation-openwebui-import";
+import { useAdminConversationOpenWebUIMigration } from "@/features/admin/hooks/use-admin-conversation-openwebui-migration";
 import { useAdminConversationSettings } from "@/features/admin/hooks/use-admin-conversation-settings";
 import {
   buildConversationSettingsFields,
@@ -386,6 +388,14 @@ export function AdminConversationPage() {
     setOpenWebUIImportResult,
     handleImportOpenWebUI,
   } = useAdminConversationOpenWebUIImport();
+  const {
+    migrationOpen,
+    setMigrationOpen,
+    migrationPending,
+    migrationResult,
+    setMigrationResult,
+    handleRunOpenWebUIMigration,
+  } = useAdminConversationOpenWebUIMigration();
 
   const visibleConversationSettingsFields = React.useMemo(
     () => resolveVisibleConversationFields(conversationSettingsFields, settingsMap),
@@ -564,6 +574,25 @@ export function AdminConversationPage() {
         <SettingsFieldList>
           <SettingsFieldItem index={0}>
             <SettingsFieldRow
+              title={t("openWebUIMigration.rowTitle")}
+              description={t("openWebUIMigration.rowDescription")}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={migrationPending}
+                onClick={() => {
+                  setMigrationResult(null);
+                  setMigrationOpen(true);
+                }}
+              >
+                <Upload className="size-3.5" />
+                {t("openWebUIMigration.openButton")}
+              </Button>
+            </SettingsFieldRow>
+          </SettingsFieldItem>
+          <SettingsFieldItem index={1}>
+            <SettingsFieldRow
               title={t("openWebUIImport.rowTitle")}
               description={t("openWebUIImport.rowDescription")}
             >
@@ -581,7 +610,7 @@ export function AdminConversationPage() {
               </Button>
             </SettingsFieldRow>
           </SettingsFieldItem>
-          <SettingsFieldItem index={1}>
+          <SettingsFieldItem index={2}>
             <SettingsFieldRow
               title={t("dataExport.title")}
               description={t("dataExport.description")}
@@ -599,6 +628,23 @@ export function AdminConversationPage() {
           </SettingsFieldItem>
         </SettingsFieldList>
       </SettingsSection>
+
+      <OpenWebUIImportDialog
+        open={migrationOpen}
+        pending={migrationPending}
+        result={migrationResult}
+        onOpenChange={(open) => {
+          if (!open && migrationPending) {
+            return;
+          }
+          setMigrationOpen(open);
+          if (!open) {
+            setMigrationResult(null);
+          }
+        }}
+        onPreviewReset={() => setMigrationResult(null)}
+        onSubmit={handleRunOpenWebUIMigration}
+      />
 
       <ConversationOpenWebUIImportDialog
         open={openWebUIImportOpen}

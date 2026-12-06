@@ -92,8 +92,25 @@ type Service struct {
 	authSecurityService                        authSecurityService
 	subscriptionResolver                       subscriptionResolver
 	openWebUIRowLoader                         openWebUIRowLoader
+	openWebUIGroupLoader                       openWebUIGroupLoader
 	openWebUIChatLoader                        openWebUIChatLoader
+	openWebUILLMLoader                         openWebUILLMLoader
+	openWebUIWorkspaceLoader                   openWebUIWorkspaceLoader
+	channelService                             openWebUILLMChannelService
 	conversationImportRepo                     repository.ConversationImportRepository
+	conversationProjectRepo                    openWebUIConversationProjectRepo
+	userSettingsService                        openWebUIUserSettingsService
+	personalProviderImporter                   openWebUIPersonalProviderImporter
+	fileUploader                               openWebUIFileUploader
+	promptPresetRepo                           openWebUIPromptPresetRepo
+	skillRepo                                  openWebUISkillRepo
+	memoryService                              openWebUIMemoryService
+	knowledgeBaseRepo                          openWebUIKnowledgeBaseRepo
+	mcpService                                 openWebUIMCPService
+	announcementService                        openWebUIAnnouncementService
+	settingsService                            openWebUISettingsService
+	settingsRefresher                          func(ctx context.Context) error
+	redemptionService                          openWebUIRedemptionService
 	localMode                                  bool
 	permissionGroupRepo                        permissionGroupRepo
 	permissionGroupModelLookup                 permissionGroupModelLookup
@@ -202,14 +219,95 @@ func (s *Service) SetOpenWebUIRowLoader(loader openWebUIRowLoader) {
 	s.openWebUIRowLoader = loader
 }
 
+// SetOpenWebUIGroupLoader 注入 OpenWebUI 外部用户分组读取能力。
+func (s *Service) SetOpenWebUIGroupLoader(loader openWebUIGroupLoader) {
+	s.openWebUIGroupLoader = loader
+}
+
 // SetOpenWebUIChatLoader 注入 OpenWebUI 外部对话读取能力。
 func (s *Service) SetOpenWebUIChatLoader(loader openWebUIChatLoader) {
 	s.openWebUIChatLoader = loader
 }
 
+// SetOpenWebUILLMLoader 注入 OpenWebUI 外部上游与模型读取能力。
+func (s *Service) SetOpenWebUILLMLoader(loader openWebUILLMLoader) {
+	s.openWebUILLMLoader = loader
+}
+
+// SetOpenWebUIWorkspaceLoader 注入 OpenWebUI 工作区与系统配置读取能力。
+func (s *Service) SetOpenWebUIWorkspaceLoader(loader openWebUIWorkspaceLoader) {
+	s.openWebUIWorkspaceLoader = loader
+}
+
+// SetChannelService 注入渠道上游与模型管理服务，用于 OpenWebUI 上游与模型导入。
+func (s *Service) SetChannelService(service openWebUILLMChannelService) {
+	s.channelService = service
+}
+
 // SetConversationImportRepo 注入会话历史导入持久化能力。
 func (s *Service) SetConversationImportRepo(repo repository.ConversationImportRepository) {
 	s.conversationImportRepo = repo
+}
+
+// SetConversationProjectRepo 注入会话项目分组持久化能力，用于 OpenWebUI 文件夹导入。
+func (s *Service) SetConversationProjectRepo(repo openWebUIConversationProjectRepo) {
+	s.conversationProjectRepo = repo
+}
+
+// SetUserSettingsService 注入用户偏好设置服务，用于 OpenWebUI 用户配置导入。
+func (s *Service) SetUserSettingsService(service openWebUIUserSettingsService) {
+	s.userSettingsService = service
+}
+
+// SetPersonalProviderImporter 注入个人模型服务导入能力，用于 OpenWebUI Direct Connections 导入。
+func (s *Service) SetPersonalProviderImporter(importer openWebUIPersonalProviderImporter) {
+	s.personalProviderImporter = importer
+}
+
+// SetFileUploader 注入统一文件上传能力，用于 OpenWebUI 头像、对话附件与知识库文件导入。
+func (s *Service) SetFileUploader(uploader openWebUIFileUploader) {
+	s.fileUploader = uploader
+}
+
+// SetPromptPresetRepo 注入预制提示词仓储，用于 OpenWebUI 提示词导入。
+func (s *Service) SetPromptPresetRepo(repo openWebUIPromptPresetRepo) {
+	s.promptPresetRepo = repo
+}
+
+// SetSkillRepo 注入技能仓储，用于 OpenWebUI 技能导入。
+func (s *Service) SetSkillRepo(repo openWebUISkillRepo) {
+	s.skillRepo = repo
+}
+
+// SetMemoryService 注入长期记忆服务，用于 OpenWebUI 记忆导入。
+func (s *Service) SetMemoryService(service openWebUIMemoryService) {
+	s.memoryService = service
+}
+
+// SetKnowledgeBaseRepo 注入知识库仓储，用于 OpenWebUI 知识库与文件导入。
+func (s *Service) SetKnowledgeBaseRepo(repo openWebUIKnowledgeBaseRepo) {
+	s.knowledgeBaseRepo = repo
+}
+
+// SetMCPService 注入 MCP 工具服务，用于 OpenWebUI MCP 服务器导入。
+func (s *Service) SetMCPService(service openWebUIMCPService) {
+	s.mcpService = service
+}
+
+// SetAnnouncementService 注入站点公告服务，用于 OpenWebUI 横幅公告导入。
+func (s *Service) SetAnnouncementService(service openWebUIAnnouncementService) {
+	s.announcementService = service
+}
+
+// SetSettingsService 注入系统设置服务与运行时刷新回调，用于 OpenWebUI 全局设置导入。
+func (s *Service) SetSettingsService(service openWebUISettingsService, refresher func(ctx context.Context) error) {
+	s.settingsService = service
+	s.settingsRefresher = refresher
+}
+
+// SetRedemptionService 注入计费兑换码服务，用于 OpenWebUI 积分兑换码导入。
+func (s *Service) SetRedemptionService(service openWebUIRedemptionService) {
+	s.redemptionService = service
 }
 
 // SetLocalMode 设置当前是否处于单用户本地模式。

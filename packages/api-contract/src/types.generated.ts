@@ -2089,6 +2089,8 @@ export interface IdentityProviderResponseDoc {
 }
 
 export interface ImportOpenWebUIConversationsRequest {
+  /** @maxLength 1024 */
+  dataDir?: string;
   dryRun?: boolean;
   /** @maxLength 2048 */
   dsn: string;
@@ -2096,13 +2098,18 @@ export interface ImportOpenWebUIConversationsRequest {
 }
 
 export interface ImportOpenWebUIConversationsResponse {
+  attachmentsImported: number;
   cutoffAt?: string;
   dedupeField: string;
   dedupeRule: string;
+  feedbacksImported: number;
   imported: number;
   importedMessages: number;
+  projectsCreated: number;
+  projectsMatched: number;
   recentDays?: number;
   scanned: number;
+  sharesCreated: number;
   skippedEmptyConversation: number;
   skippedExistingConversation: number;
   skippedInvalidRow: number;
@@ -2116,6 +2123,114 @@ export interface ImportOpenWebUIConversationsResponseDoc {
   errorMsg: string;
 }
 
+export interface ImportOpenWebUIEntitySummaryResponse {
+  created: number;
+  matched: number;
+  scanned: number;
+  skipped: number;
+  unmatchedUser: number;
+}
+
+export interface ImportOpenWebUIKnowledgeSummaryResponse {
+  filesImported: number;
+  filesReused: number;
+  filesScanned: number;
+  filesSkipped: number;
+  knowledgeCreated: number;
+  knowledgeMatched: number;
+  knowledgeScanned: number;
+  knowledgeSkipped: number;
+  unmatchedUser: number;
+}
+
+export interface ImportOpenWebUILLMRequest {
+  dryRun?: boolean;
+  /** @maxLength 2048 */
+  dsn: string;
+  syncRemoteModels?: boolean;
+}
+
+export interface ImportOpenWebUILLMResponse {
+  dedupeField: string;
+  dedupeRule: string;
+  displayGroupsCreated: number;
+  groupsCreated: number;
+  modelIconsUploaded: number;
+  modelPermissionBindingsAdded: number;
+  modelsCreated: number;
+  modelsMatched: number;
+  modelsScanned: number;
+  modelsSkippedInvalid: number;
+  modelsUnbound: number;
+  routesCreated: number;
+  routesMatched: number;
+  source: string;
+  syncRemoteModels: boolean;
+  upstreamsCreated: number;
+  upstreamsMatched: number;
+  upstreamsMissingAPIKey: number;
+  upstreamsRemoteSyncFailed: number;
+  upstreamsRemoteSynced: number;
+  upstreamsScanned: number;
+  upstreamsSkippedInvalid: number;
+}
+
+export interface ImportOpenWebUILLMResponseDoc {
+  data: ImportOpenWebUILLMResponse;
+  errorMsg: string;
+}
+
+export interface ImportOpenWebUIMCPSummaryResponse {
+  created: number;
+  matched: number;
+  scanned: number;
+  skipped: number;
+  toolSyncFailed: number;
+  toolsSynced: number;
+}
+
+export interface ImportOpenWebUIRequest {
+  creditMultiplier?: number;
+  /** @maxLength 1024 */
+  dataDir?: string;
+  dryRun?: boolean;
+  /** @maxLength 2048 */
+  dsn: string;
+  recentDays?: number;
+  scopes?: string[];
+  syncMCPTools?: boolean;
+  syncRemoteModels?: boolean;
+}
+
+export interface ImportOpenWebUIResponse {
+  announcements?: ImportOpenWebUIEntitySummaryResponse;
+  conversations?: ImportOpenWebUIConversationsResponse;
+  dryRun: boolean;
+  knowledgeBases?: ImportOpenWebUIKnowledgeSummaryResponse;
+  llm?: ImportOpenWebUILLMResponse;
+  mcpServers?: ImportOpenWebUIMCPSummaryResponse;
+  memories?: ImportOpenWebUIEntitySummaryResponse;
+  prompts?: ImportOpenWebUIEntitySummaryResponse;
+  redemptionCodes?: ImportOpenWebUIEntitySummaryResponse;
+  scopes: string[];
+  skills?: ImportOpenWebUIEntitySummaryResponse;
+  source: string;
+  systemSettings?: ImportOpenWebUISettingsSummaryResponse;
+  users?: ImportOpenWebUIUsersResponse;
+}
+
+export interface ImportOpenWebUIResponseDoc {
+  data: ImportOpenWebUIResponse;
+  errorMsg: string;
+}
+
+export interface ImportOpenWebUISettingsSummaryResponse {
+  scanned: number;
+  skipped: number;
+  updated: number;
+  updatedKeys: string[];
+}
+
 export interface ImportOpenWebUIUsersRequest {
   creditMultiplier: number;
   dryRun?: boolean;
@@ -2126,13 +2241,22 @@ export interface ImportOpenWebUIUsersRequest {
 export interface ImportOpenWebUIUsersResponse {
   dedupeField: string;
   dedupeRule: string;
+  groupMembersAdded: number;
+  groupsCreated: number;
+  groupsMatched: number;
+  groupsScanned: number;
   imported: number;
+  passwordsPreserved: number;
+  personalProvidersCreated: number;
+  personalProvidersMatched: number;
+  personalProvidersSkipped: number;
   scanned: number;
   skippedDuplicateSourceEmail: number;
   skippedExistingEmail: number;
   skippedInvalidEmail: number;
   skippedInvalidRow: number;
   source: string;
+  userSettingsImported: number;
 }
 
 export interface ImportOpenWebUIUsersResponseDoc {
@@ -7601,6 +7725,22 @@ export namespace Admin {
   }
 
   /**
+   * @description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取上游连接、模型配置与权限分组，按规范化地址和模型名去重导入，可选拉取上游远端模型目录以自动完成路由绑定
+   * @tags admin
+   * @name LlmImportOpenwebuiCreate
+   * @summary 管理员导入 OpenWebUI 上游与模型
+   * @request POST:/admin/llm/import/openwebui
+   * @secure
+   */
+  export namespace LlmImportOpenwebuiCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = ImportOpenWebUILLMRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = ImportOpenWebUILLMResponseDoc;
+  }
+
+  /**
    * @description 返回目录数据来源（远端同步或内置快照）、拉取时间、条目数、是否正在同步与最近一次同步错误；目录过期时在后台发起一次同步
    * @tags llm
    * @name LlmModelCatalogList
@@ -8791,6 +8931,22 @@ export namespace Admin {
   }
 
   /**
+   * @description 从 OpenWebUI SQLite 或 PostgreSQL 数据库（及可选本地 data 目录）按依赖顺序导入用户、上游与模型、预制提示词、技能、用户记忆、知识库与文件、MCP 工具服务器、站点公告、系统设置、积分兑换码与对话历史，支持按 scopes 子集导入与 dryRun 预览
+   * @tags admin
+   * @name OpenwebuiImportCreate
+   * @summary 管理员从 OpenWebUI 统一迁移导入数据
+   * @request POST:/admin/openwebui/import
+   * @secure
+   */
+  export namespace OpenwebuiImportCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = ImportOpenWebUIRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = ImportOpenWebUIResponseDoc;
+  }
+
+  /**
    * @description 管理员分页查看订阅和充值支付单
    * @tags admin
    * @name PaymentOrdersList
@@ -9758,7 +9914,7 @@ export namespace Admin {
   }
 
   /**
-   * @description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户，按 email 去重导入；已存在用户不会修改
+   * @description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户与用户分组，按 email 去重导入用户（已存在用户资料与余额不修改），并将用户分组按名称同步至权限组与成员关联
    * @tags admin
    * @name UsersImportOpenwebuiCreate
    * @summary 管理员导入 OpenWebUI 用户

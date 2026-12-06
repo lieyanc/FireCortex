@@ -8,6 +8,10 @@ import type {
   DeleteUserResponse,
   ImportOpenWebUIConversationsRequest as ContractImportOpenWebUIConversationsRequest,
   ImportOpenWebUIConversationsResponse,
+  ImportOpenWebUILLMRequest as ContractImportOpenWebUILLMRequest,
+  ImportOpenWebUILLMResponse,
+  ImportOpenWebUIRequest as ContractImportOpenWebUIRequest,
+  ImportOpenWebUIResponse,
   ImportOpenWebUIUsersRequest as ContractImportOpenWebUIUsersRequest,
   ImportOpenWebUIUsersResponse,
   PatchUserRequest,
@@ -45,6 +49,24 @@ export type ImportOpenWebUIUsersRequest = ContractImportOpenWebUIUsersRequest;
 
 export type ImportOpenWebUIConversationsRequest = ContractImportOpenWebUIConversationsRequest;
 
+export type ImportOpenWebUILLMRequest = ContractImportOpenWebUILLMRequest;
+
+export type OpenWebUIImportScope =
+  | "users"
+  | "llm"
+  | "prompts"
+  | "skills"
+  | "memories"
+  | "knowledge_bases"
+  | "mcp"
+  | "announcements"
+  | "settings"
+  | "redemption_codes"
+  | "conversations";
+
+export type ImportOpenWebUIRequest = ContractImportOpenWebUIRequest;
+export type ImportOpenWebUIData = ImportOpenWebUIResponse;
+
 export type AdminUserData = Omit<UserDataResponse, "user"> & {
   user: AdminUserDTO;
 };
@@ -67,6 +89,11 @@ export type ImportOpenWebUIUsersData = Omit<ImportOpenWebUIUsersResponse, "dedup
 export type ImportOpenWebUIConversationsData = Omit<ImportOpenWebUIConversationsResponse, "dedupeField" | "source"> & {
   source: "openwebui";
   dedupeField: "session_key";
+};
+
+export type ImportOpenWebUILLMData = Omit<ImportOpenWebUILLMResponse, "dedupeField" | "source"> & {
+  source: "openwebui";
+  dedupeField: "base_url_and_model_name";
 };
 
 export type AdminUserAuthEventDTO = AuthEventResponse;

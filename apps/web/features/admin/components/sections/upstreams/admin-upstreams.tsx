@@ -1,11 +1,17 @@
 "use client";
 
-import { Plus, ToggleLeft, Trash2 } from "lucide-react";
+import { Database, Plus, ToggleLeft, Trash2, Upload } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -17,6 +23,7 @@ import {
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
 import { AdminBulkConfirmDialog } from "@/features/admin/components/shared/bulk-confirm-dialog";
 import { useAdminCircuitBreaker } from "@/features/admin/hooks/use-admin-circuit-breaker";
+import { useAdminUpstreamsOpenWebUIImport } from "@/features/admin/hooks/use-admin-upstreams-openwebui-import";
 import {
   UPSTREAM_SORT_OPTIONS,
   useAdminUpstreams,
@@ -37,6 +44,13 @@ const UpstreamSheet = dynamic(() => import("./upstreams-sheet").then((module) =>
 
 const UpstreamModelsDialog = dynamic(
   () => import("./upstreams-models-dialog").then((module) => module.UpstreamModelsDialog),
+  {
+    ssr: false,
+  },
+);
+
+const OpenWebUILLMImportDialog = dynamic(
+  () => import("../../shared/openwebui-llm-import-dialog").then((module) => module.OpenWebUILLMImportDialog),
   {
     ssr: false,
   },
@@ -76,6 +90,16 @@ export function AdminUpstreamsPage() {
   const t = useTranslations("adminUpstreams");
   const upstreams = useAdminUpstreams();
   const circuitBreaker = useAdminCircuitBreaker();
+  const {
+    openWebUIImportOpen,
+    setOpenWebUIImportOpen,
+    openWebUIImportPending,
+    openWebUIImportResult,
+    setOpenWebUIImportResult,
+    handleImportOpenWebUI,
+  } = useAdminUpstreamsOpenWebUIImport({
+    onImported: upstreams.load,
+  });
   const [syncOnOpenUpstreamID, setSyncOnOpenUpstreamID] = React.useState<number | null>(null);
   const [statusConfirmOpen, setStatusConfirmOpen] = React.useState(false);
 
@@ -175,15 +199,40 @@ export function AdminUpstreamsPage() {
             onClick: upstreams.handleRequestBulkDelete,
           },
         ]}
-        loading={upstreams.loading}
+        loading={upstreams.loading || openWebUIImportPending}
         onRefresh={() => void upstreams.load()}
       >
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-xs"
+              disabled={upstreams.loading || openWebUIImportPending}
+            >
+              <Upload className="size-3.5 stroke-1" />
+              {t("importOpenWebUI.import")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => {
+                setOpenWebUIImportResult(null);
+                setOpenWebUIImportOpen(true);
+              }}
+            >
+              <Database className="size-3.5 stroke-1" />
+              OpenWebUI
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           type="button"
           size="sm"
           className="h-7 gap-1 text-xs"
           onClick={upstreams.handleOpenCreate}
-          disabled={upstreams.loading}
+          disabled={upstreams.loading || openWebUIImportPending}
         >
           <Plus className="size-3.5 stroke-1" />
           {t("actions.create")}
@@ -281,6 +330,23 @@ export function AdminUpstreamsPage() {
         onConfirm={() => {
           void upstreams.handleBulkApplyStatus().then(() => setStatusConfirmOpen(false));
         }}
+      />
+
+      <OpenWebUILLMImportDialog
+        open={openWebUIImportOpen}
+        pending={openWebUIImportPending}
+        result={openWebUIImportResult}
+        onOpenChange={(open) => {
+          if (!open && openWebUIImportPending) {
+            return;
+          }
+          setOpenWebUIImportOpen(open);
+          if (!open) {
+            setOpenWebUIImportResult(null);
+          }
+        }}
+        onPreviewReset={() => setOpenWebUIImportResult(null)}
+        onSubmit={handleImportOpenWebUI}
       />
     </div>
   );

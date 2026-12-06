@@ -49,11 +49,18 @@ type UserImportRecord struct {
 
 // OpenWebUIUserRow 描述从外部 OpenWebUI 数据库读取的用户行。
 type OpenWebUIUserRow struct {
-	PublicID    string
-	Username    string
-	DisplayName string
-	Email       string
-	Balance     float64
+	PublicID        string
+	Username        string
+	DisplayName     string
+	Email           string
+	Balance         float64
+	Role            string
+	ProfileImageURL string
+	SettingsJSON    string
+	PasswordHash    string
+	AuthActive      *bool
+	CreatedAtRaw    string
+	LastActiveAtRaw string
 }
 
 // UserListFilter 定义管理员用户列表过滤条件。

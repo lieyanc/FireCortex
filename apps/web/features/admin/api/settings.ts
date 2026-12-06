@@ -19,6 +19,8 @@ import type {
   AdminTikaRuntimeView,
   ImportOpenWebUIConversationsData,
   ImportOpenWebUIConversationsRequest,
+  ImportOpenWebUIData,
+  ImportOpenWebUIRequest,
 } from "@/features/admin/api/admin-types";
 import type { PatchSettingsRequest, SettingItem, SettingsGrouped } from "@/shared/api/settings-types";
 
@@ -227,6 +229,21 @@ export async function importOpenWebUIConversations(
 ): Promise<ImportOpenWebUIConversationsData> {
   return authedRequest<ImportOpenWebUIConversationsData>(
     "/api/v1/admin/conversations/import/openwebui",
+    {
+      method: "POST",
+      accessToken,
+      body: payload,
+    },
+    true,
+  );
+}
+
+export async function importOpenWebUI(
+  accessToken: string,
+  payload: ImportOpenWebUIRequest,
+): Promise<ImportOpenWebUIData> {
+  return authedRequest<ImportOpenWebUIData>(
+    "/api/v1/admin/openwebui/import",
     {
       method: "POST",
       accessToken,

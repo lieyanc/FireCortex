@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, ChevronDown, FileBraces, ListOrdered, ListPlus, Pencil, Plus, RefreshCw, Save, Trash2, Wrench, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, FileBraces, ListOrdered, ListPlus, Pencil, Plus, RefreshCw, Save, Trash2, Upload, Wrench, X, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -43,12 +43,14 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAdminToolsMCPServers } from "@/features/admin/hooks/use-admin-tools-mcp-servers";
+import { useAdminToolsOpenWebUIImport } from "@/features/admin/hooks/use-admin-tools-openwebui-import";
 import { useAdminToolsSettings } from "@/features/admin/hooks/use-admin-tools-settings";
 import type { AdminMCPServerDTO, AdminMCPServerPayload } from "@/features/admin/api/mcp-types";
 import { Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableLoadingRow, TableRow } from "@/components/ui/table";
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
 import { useVirtualTableRows, VirtualTablePaddingRow } from "@/components/ui/virtual-table";
 import { AdminBulkConfirmDialog } from "@/features/admin/components/shared/bulk-confirm-dialog";
+import { OpenWebUIImportDialog } from "@/features/admin/components/shared/openwebui-import-dialog";
 import { MCPOrderSheet } from "@/features/admin/components/sections/tools/tools-mcp-order-sheet";
 import {
   MCPToolEditDialog,
@@ -205,6 +207,14 @@ export function AdminToolsPage() {
     saveTool: saveMCPTool,
     applyMCPOrder,
   } = useAdminToolsMCPServers();
+  const {
+    openWebUIImportOpen,
+    setOpenWebUIImportOpen,
+    openWebUIImportPending,
+    openWebUIImportResult,
+    setOpenWebUIImportResult,
+    handleImportOpenWebUI,
+  } = useAdminToolsOpenWebUIImport({ onImported: loadServers });
   const [serverQuery, setServerQuery] = React.useState("");
   const [serverStatusFilter, setServerStatusFilter] = React.useState("");
   const [serverPage, setServerPage] = React.useState(1);
@@ -518,6 +528,20 @@ export function AdminToolsPage() {
               refreshDisabled={serversLoading || actionServerID !== null}
               refreshLoading={serversLoading}
             >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 text-xs"
+                onClick={() => {
+                  setOpenWebUIImportResult(null);
+                  setOpenWebUIImportOpen(true);
+                }}
+                disabled={serversLoading || openWebUIImportPending}
+              >
+                <Upload className="size-3.5 stroke-1" />
+                {t("toolbar.import")}
+              </Button>
               <Button
                 type="button"
                 size="sm"
@@ -1133,6 +1157,23 @@ export function AdminToolsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <OpenWebUIImportDialog
+        open={openWebUIImportOpen}
+        pending={openWebUIImportPending}
+        result={openWebUIImportResult}
+        lockedScopes={["mcp"]}
+        onOpenChange={(open) => {
+          if (!open && openWebUIImportPending) {
+            return;
+          }
+          setOpenWebUIImportOpen(open);
+          if (!open) {
+            setOpenWebUIImportResult(null);
+          }
+        }}
+        onPreviewReset={() => setOpenWebUIImportResult(null)}
+        onSubmit={handleImportOpenWebUI}
+      />
     </SettingsPage>
   );
 }

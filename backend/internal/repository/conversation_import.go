@@ -14,6 +14,8 @@ type OpenWebUIChatRow struct {
 	Title        string
 	ChatJSON     string
 	MetaJSON     string
+	FolderID     string
+	ShareID      string
 	Archived     bool
 	Pinned       bool
 	CreatedAtRaw string
@@ -31,6 +33,8 @@ type OpenWebUIChatLoadResult struct {
 type ImportedConversationMessage struct {
 	ParentIndex          int
 	ReasoningDurationSec int
+	Feedback             string
+	Attachments          []domainconversation.Attachment
 	Message              domainconversation.Message
 }
 
@@ -38,6 +42,7 @@ type ImportedConversationMessage struct {
 type ConversationImportRecord struct {
 	Conversation domainconversation.Conversation
 	Messages     []ImportedConversationMessage
+	Share        *domainconversation.ConversationShare
 }
 
 // ConversationImportRepository 封装会话历史导入的去重查询与原子持久化能力。

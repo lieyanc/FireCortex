@@ -171,7 +171,7 @@ func (h *Handler) CreateUser(c *gin.Context) {
 
 // ImportOpenWebUIUsers godoc
 // @Summary 管理员导入 OpenWebUI 用户
-// @Description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户，按 email 去重导入；已存在用户不会修改
+// @Description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取用户与用户分组，按 email 去重导入用户（已存在用户资料与余额不修改），并将用户分组按名称同步至权限组与成员关联
 // @Tags admin
 // @Accept json
 // @Produce json
@@ -260,6 +260,7 @@ func (h *Handler) ImportOpenWebUIConversations(c *gin.Context) {
 		actorUserID,
 		appadmin.OpenWebUIConversationImportInput{
 			DSN:        req.DSN,
+			DataDir:    req.DataDir,
 			RecentDays: req.RecentDays,
 			DryRun:     req.DryRun,
 		},
@@ -285,6 +286,140 @@ func (h *Handler) ImportOpenWebUIConversations(c *gin.Context) {
 	}
 
 	response.Success(c, toImportOpenWebUIConversationsResponse(result))
+}
+
+// ImportOpenWebUILLM godoc
+// @Summary 管理员导入 OpenWebUI 上游与模型
+// @Description 从 OpenWebUI SQLite 或 PostgreSQL 数据库读取上游连接、模型配置与权限分组，按规范化地址和模型名去重导入，可选拉取上游远端模型目录以自动完成路由绑定
+// @Tags admin
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param body body ImportOpenWebUILLMRequest true "OpenWebUI 上游与模型导入参数"
+// @Success 200 {object} ImportOpenWebUILLMResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 403 {object} ErrorDoc
+// @Failure 500 {object} ErrorDoc
+// @Router /admin/llm/import/openwebui [post]
+func (h *Handler) ImportOpenWebUILLM(c *gin.Context) {
+	actorUserID := middleware.MustUserID(c)
+
+	var req ImportOpenWebUILLMRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.InvalidRequestBody(c, err)
+		return
+	}
+	syncRemoteModels := true
+	if req.SyncRemoteModels != nil {
+		syncRemoteModels = *req.SyncRemoteModels
+	}
+
+	result, err := h.service.ImportOpenWebUILLM(
+		c.Request.Context(),
+		middleware.MustRequestID(c),
+		actorUserID,
+		appadmin.OpenWebUILLMImportInput{
+			DSN:              req.DSN,
+			SyncRemoteModels: syncRemoteModels,
+			DryRun:           req.DryRun,
+		},
+		c.ClientIP(),
+		c.Request.UserAgent(),
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, appadmin.ErrInvalidImportDSN):
+			response.ErrorFrom(c, http.StatusBadRequest, err)
+			return
+		case errors.Is(err, appadmin.ErrAdminPermissionRequired):
+			response.ErrorFrom(c, http.StatusForbidden, err)
+			return
+		case errors.Is(err, appadmin.ErrOpenWebUIImportFailed):
+			response.InternalError(c, err)
+			return
+		default:
+			response.InternalError(c, err)
+			return
+		}
+	}
+
+	response.Success(c, toImportOpenWebUILLMResponse(result))
+}
+
+// ImportOpenWebUI godoc
+// @Summary 管理员从 OpenWebUI 统一迁移导入数据
+// @Description 从 OpenWebUI SQLite 或 PostgreSQL 数据库（及可选本地 data 目录）按依赖顺序导入用户、上游与模型、预制提示词、技能、用户记忆、知识库与文件、MCP 工具服务器、站点公告、系统设置、积分兑换码与对话历史，支持按 scopes 子集导入与 dryRun 预览
+// @Tags admin
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param body body ImportOpenWebUIRequest true "OpenWebUI 统一导入参数"
+// @Success 200 {object} ImportOpenWebUIResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 403 {object} ErrorDoc
+// @Failure 500 {object} ErrorDoc
+// @Router /admin/openwebui/import [post]
+func (h *Handler) ImportOpenWebUI(c *gin.Context) {
+	actorUserID := middleware.MustUserID(c)
+
+	var req ImportOpenWebUIRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.InvalidRequestBody(c, err)
+		return
+	}
+
+	creditMultiplier := 1.0
+	if req.CreditMultiplier != nil {
+		if *req.CreditMultiplier < 0 {
+			response.ErrorFrom(c, http.StatusBadRequest, appadmin.ErrInvalidImportMultiplier)
+			return
+		}
+		creditMultiplier = *req.CreditMultiplier
+	}
+	if req.RecentDays != nil && (*req.RecentDays <= 0 || *req.RecentDays > 36500) {
+		response.ErrorFrom(c, http.StatusBadRequest, appadmin.ErrInvalidImportRecentDays)
+		return
+	}
+	syncRemoteModels := true
+	if req.SyncRemoteModels != nil {
+		syncRemoteModels = *req.SyncRemoteModels
+	}
+
+	result, err := h.service.ImportOpenWebUI(
+		c.Request.Context(),
+		middleware.MustRequestID(c),
+		actorUserID,
+		appadmin.OpenWebUIFullImportInput{
+			DSN:              req.DSN,
+			DataDir:          req.DataDir,
+			Scopes:           req.Scopes,
+			CreditMultiplier: creditMultiplier,
+			RecentDays:       req.RecentDays,
+			SyncRemoteModels: syncRemoteModels,
+			SyncMCPTools:     req.SyncMCPTools,
+			DryRun:           req.DryRun,
+		},
+		c.ClientIP(),
+		c.Request.UserAgent(),
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, appadmin.ErrInvalidImportDSN),
+			errors.Is(err, appadmin.ErrInvalidImportMultiplier),
+			errors.Is(err, appadmin.ErrInvalidImportRecentDays),
+			errors.Is(err, appadmin.ErrInvalidImportScope):
+			response.ErrorFrom(c, http.StatusBadRequest, err)
+			return
+		case errors.Is(err, appadmin.ErrAdminPermissionRequired):
+			response.ErrorFrom(c, http.StatusForbidden, err)
+			return
+		default:
+			response.InternalError(c, err)
+			return
+		}
+	}
+
+	response.Success(c, toImportOpenWebUIResponse(result))
 }
 
 // PatchUser godoc

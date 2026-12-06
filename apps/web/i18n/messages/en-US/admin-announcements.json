@@ -2,6 +2,7 @@
   "title": "Announcements",
   "description": "Manage notices, model changes, and operational messages shown after sign-in.",
   "create": "Create",
+  "import": "Import",
   "edit": "Edit",
   "delete": "Delete",
   "enable": "Enable",

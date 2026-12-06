@@ -10,6 +10,7 @@
     "saveFailed": "Failed to save knowledge base toggle"
   },
   "create": "New",
+  "import": "Import",
   "localFiles": "Local sources",
   "localFilesTitle": "Local sources",
   "localFilesDescription": "Manage platform sources shared by built-in knowledge bases.",

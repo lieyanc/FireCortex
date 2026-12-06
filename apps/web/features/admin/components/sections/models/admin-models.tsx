@@ -1,12 +1,18 @@
 "use client";
 
-import { Building2, Cable, Check, ChevronDownIcon, Layers3, ListOrdered, Maximize2, Plus, Tags, ToggleLeft, Trash2 } from "lucide-react";
+import { Building2, Cable, Check, ChevronDownIcon, Database, Layers3, ListOrdered, Maximize2, Plus, Tags, ToggleLeft, Trash2, Upload } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -24,6 +30,7 @@ import {
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
 import { AdminBulkConfirmDialog } from "@/features/admin/components/shared/bulk-confirm-dialog";
 import { useAdminCircuitBreaker } from "@/features/admin/hooks/use-admin-circuit-breaker";
+import { useAdminModelsOpenWebUIImport } from "@/features/admin/hooks/use-admin-models-openwebui-import";
 import { useAdminModelsPresentation } from "@/features/admin/hooks/use-admin-models-presentation";
 import { useAdminModelsProbe } from "@/features/admin/hooks/use-admin-models-probe";
 import { useAdminModels } from "@/features/admin/hooks/use-admin-models";
@@ -63,6 +70,11 @@ const ModelOrderSheet = dynamic(
 
 const ModelPresentationDialog = dynamic(
   () => import("./models-presentation-dialog").then((module) => module.ModelPresentationDialog),
+  { ssr: false },
+);
+
+const OpenWebUILLMImportDialog = dynamic(
+  () => import("../../shared/openwebui-llm-import-dialog").then((module) => module.OpenWebUILLMImportDialog),
   { ssr: false },
 );
 
@@ -239,10 +251,26 @@ function ContextWindowBulkInput({
 
 export function AdminModelsPage() {
   const t = useTranslations("adminModels");
+  const upstreamsT = useTranslations("adminUpstreams.importOpenWebUI");
   const locale = useLocale();
   const models = useAdminModels();
   const circuitBreaker = useAdminCircuitBreaker();
   const presentation = useAdminModelsPresentation();
+  const {
+    openWebUIImportOpen,
+    setOpenWebUIImportOpen,
+    openWebUIImportPending,
+    openWebUIImportResult,
+    setOpenWebUIImportResult,
+    handleImportOpenWebUI,
+  } = useAdminModelsOpenWebUIImport({
+    onImported: async () => {
+      await Promise.all([
+        presentation.reload(),
+        models.loadModels(models.page, models.pageSize),
+      ]);
+    },
+  });
   const [createOpen, setCreateOpen] = React.useState(false);
   const [orderOpen, setOrderOpen] = React.useState(false);
   const [presentationOpen, setPresentationOpen] = React.useState(false);
@@ -499,16 +527,41 @@ export function AdminModelsPage() {
               onClick: models.handleRequestBulkDelete,
             },
           ]}
-          loading={models.loading}
+          loading={models.loading || openWebUIImportPending}
           onRefresh={() => void models.loadModels(models.page, models.pageSize)}
         >
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={models.loading || openWebUIImportPending}
+              >
+                <Upload className="size-3.5 stroke-1" />
+                {upstreamsT("import")}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onClick={() => {
+                  setOpenWebUIImportResult(null);
+                  setOpenWebUIImportOpen(true);
+                }}
+              >
+                <Database className="size-3.5 stroke-1" />
+                OpenWebUI
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             size="sm"
             variant="outline"
             className="h-7 gap-1 text-xs"
             onClick={() => setPresentationOpen(true)}
-            disabled={presentation.loading || presentation.vendors.length === 0}
+            disabled={presentation.loading || presentation.vendors.length === 0 || openWebUIImportPending}
           >
             <Layers3 className="size-3.5 stroke-1" />
             {t("actions.managePresentation")}
@@ -519,7 +572,7 @@ export function AdminModelsPage() {
             variant="outline"
             className="h-7 gap-1 text-xs"
             onClick={() => setOrderOpen(true)}
-            disabled={models.loading}
+            disabled={models.loading || openWebUIImportPending}
           >
             <ListOrdered className="size-3.5 stroke-1" />
             {t("actions.displayOrder")}
@@ -529,7 +582,7 @@ export function AdminModelsPage() {
             size="sm"
             className="h-7 gap-1 text-xs"
             onClick={() => setCreateOpen(true)}
-            disabled={models.loading || presentation.loading || presentation.vendors.length === 0}
+            disabled={models.loading || presentation.loading || presentation.vendors.length === 0 || openWebUIImportPending}
           >
             <Plus className="size-3.5 stroke-1" />
             {t("actions.create")}
@@ -665,6 +718,23 @@ export function AdminModelsPage() {
             setProbeOpen(false);
           }
         }}
+      />
+
+      <OpenWebUILLMImportDialog
+        open={openWebUIImportOpen}
+        pending={openWebUIImportPending}
+        result={openWebUIImportResult}
+        onOpenChange={(open) => {
+          if (!open && openWebUIImportPending) {
+            return;
+          }
+          setOpenWebUIImportOpen(open);
+          if (!open) {
+            setOpenWebUIImportResult(null);
+          }
+        }}
+        onPreviewReset={() => setOpenWebUIImportResult(null)}
+        onSubmit={handleImportOpenWebUI}
       />
     </div>
   );

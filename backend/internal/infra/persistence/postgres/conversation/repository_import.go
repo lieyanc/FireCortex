@@ -95,6 +95,8 @@ func (r *Repo) ImportConversation(ctx context.Context, record repository.Convers
 
 		createdIDs := make([]uint, len(record.Messages))
 		traceEvents := make([]models.ChatRunEvent, 0)
+		attachments := make([]models.Attachment, 0)
+		feedbacks := make([]models.ConversationMessageFeedback, 0)
 		for index, item := range record.Messages {
 			msg := item.Message
 			msg.ID = 0
@@ -119,6 +121,39 @@ func (r *Repo) ImportConversation(ctx context.Context, record repository.Convers
 				return err
 			}
 			createdIDs[index] = msgEntity.ID
+
+			for _, att := range item.Attachments {
+				attCopy := att
+				attCopy.ConversationID = entity.ID
+				attCopy.MessageID = msgEntity.ID
+				if attCopy.UserID == 0 {
+					attCopy.UserID = entity.UserID
+				}
+				if attCopy.Status == "" {
+					attCopy.Status = "active"
+				}
+				if attCopy.UploadedAt.IsZero() {
+					attCopy.UploadedAt = msgEntity.CreatedAt
+				}
+				attEntity := toAttachmentModel(&attCopy)
+				attEntity.CreatedAt = msgEntity.CreatedAt
+				attEntity.UpdatedAt = msgEntity.UpdatedAt
+				attachments = append(attachments, attEntity)
+			}
+
+			if fb := strings.TrimSpace(item.Feedback); fb == "up" || fb == "down" {
+				fbEntity := models.ConversationMessageFeedback{
+					BaseModel: models.BaseModel{
+						CreatedAt: msgEntity.CreatedAt,
+						UpdatedAt: msgEntity.UpdatedAt,
+					},
+					UserID:         entity.UserID,
+					ConversationID: entity.ID,
+					MessageID:      msgEntity.ID,
+					Feedback:       fb,
+				}
+				feedbacks = append(feedbacks, fbEntity)
+			}
 
 			if msgEntity.Role == "assistant" {
 				if reasoning := strings.TrimSpace(msgEntity.ReasoningContent); reasoning != "" {
@@ -186,8 +221,36 @@ func (r *Repo) ImportConversation(ctx context.Context, record repository.Convers
 			}
 		}
 
+		if len(attachments) > 0 {
+			if err := tx.CreateInBatches(&attachments, conversationImportTraceBatchSize).Error; err != nil {
+				return err
+			}
+		}
+		if len(feedbacks) > 0 {
+			if err := tx.CreateInBatches(&feedbacks, conversationImportTraceBatchSize).Error; err != nil {
+				return err
+			}
+		}
 		if len(traceEvents) > 0 {
 			if err := tx.CreateInBatches(&traceEvents, conversationImportTraceBatchSize).Error; err != nil {
+				return err
+			}
+		}
+		if record.Share != nil && strings.TrimSpace(record.Share.ShareID) != "" {
+			shareCopy := *record.Share
+			shareCopy.ConversationID = entity.ID
+			shareCopy.UserID = entity.UserID
+			if shareCopy.Status == "" {
+				shareCopy.Status = "active"
+			}
+			shareEntity := toConversationShareModel(&shareCopy)
+			if !shareCopy.CreatedAt.IsZero() {
+				shareEntity.CreatedAt = shareCopy.CreatedAt
+			}
+			if !shareCopy.UpdatedAt.IsZero() {
+				shareEntity.UpdatedAt = shareCopy.UpdatedAt
+			}
+			if err := tx.Create(&shareEntity).Error; err != nil {
 				return err
 			}
 		}
