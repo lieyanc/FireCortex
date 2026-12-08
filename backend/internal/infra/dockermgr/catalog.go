@@ -8,6 +8,8 @@ import (
 	managedports "github.com/lieyanc/FireCortex/backend/internal/ports/managedinfra"
 )
 
+const coreRestartPolicy = "on-failure"
+
 // RewriteImageWithMirror 根据可选的镜像加速前缀（Registry Mirror）改写待拉取的镜像地址。
 // 规则：
 //   - mirror 为空时原样返回；
@@ -104,7 +106,7 @@ func PostgresSpec(cfg PostgresContainerConfig) ContainerSpec {
 			ManagedLabelKey: "true",
 			ServiceLabelKey: CoreServicePostgres,
 		},
-		RestartPolicy: "unless-stopped",
+		RestartPolicy: coreRestartPolicy,
 		MemoryBytes:   int64(cfg.MemoryLimitMB) * 1024 * 1024,
 		Healthcheck: &HealthcheckSpec{
 			Test:        []string{"CMD-SHELL", fmt.Sprintf("pg_isready -U %s -d %s", shellSingleQuote(user), shellSingleQuote(dbName))},
@@ -165,7 +167,7 @@ func RedisSpec(cfg RedisContainerConfig) ContainerSpec {
 			ManagedLabelKey: "true",
 			ServiceLabelKey: CoreServiceRedis,
 		},
-		RestartPolicy: "unless-stopped",
+		RestartPolicy: coreRestartPolicy,
 		MemoryBytes:   int64(cfg.MemoryLimitMB) * 1024 * 1024,
 		Healthcheck: &HealthcheckSpec{
 			Test:        hcTest,

@@ -71,17 +71,18 @@ type PullProgress struct {
 
 // ContainerInfo 描述已存在容器的运行状态与元数据。
 type ContainerInfo struct {
-	ID          string
-	Name        string
-	Image       string
-	Status      string
-	Running     bool
-	Health      string
-	Env         map[string]string
-	HostPorts   map[string]int
-	BindMounts  map[string]string
-	MemoryBytes int64
-	Labels      map[string]string
+	ID            string
+	Name          string
+	Image         string
+	Status        string
+	Running       bool
+	Health        string
+	Env           map[string]string
+	HostPorts     map[string]int
+	BindMounts    map[string]string
+	RestartPolicy string
+	MemoryBytes   int64
+	Labels        map[string]string
 }
 
 // ContainerStats 描述容器实时 CPU 与内存占用。
@@ -233,6 +234,7 @@ type DockerClient interface {
 	PullImage(ctx context.Context, image string, onProgress func(PullProgress)) error
 	InspectContainer(ctx context.Context, name string) (*ContainerInfo, error)
 	CreateContainer(ctx context.Context, spec ContainerSpec) (string, error)
+	UpdateRestartPolicy(ctx context.Context, nameOrID, policy string) error
 	StartContainer(ctx context.Context, nameOrID string) error
 	StopContainer(ctx context.Context, nameOrID string, timeoutSeconds int) error
 	RestartContainer(ctx context.Context, nameOrID string, timeoutSeconds int) error
