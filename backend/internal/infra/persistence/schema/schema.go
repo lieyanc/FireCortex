@@ -78,6 +78,9 @@ func Models() []any {
 		&models.PermissionGroupModelAccess{},
 		&models.PermissionGroupModelRule{},
 		&models.PermissionGroupUserAccess{},
+		&models.AgentRun{},
+		&models.AgentTrajectoryEvent{},
+		&models.AgentApproval{},
 	}
 }
 

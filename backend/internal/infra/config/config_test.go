@@ -431,6 +431,72 @@ func TestValidateMCPUserAssertionConfig(t *testing.T) {
 	}
 }
 
+func TestLoadAgentRuntimeDefaultsAndEnvOverrides(t *testing.T) {
+	cleanupConfigEnv(t)
+	chdir(t, t.TempDir())
+
+	cfg := mustLoad(t)
+	if cfg.AgentRuntimeEnabled {
+		t.Fatal("expected agent_runtime.enabled false by default")
+	}
+	if cfg.AgentRuntimeMaxSteps != 20 || cfg.AgentRuntimeDefaultCommandTimeoutSeconds != 60 || cfg.AgentRuntimeHITLTimeoutSeconds != 300 {
+		t.Fatalf("unexpected agent runtime defaults: maxSteps=%d cmdTimeout=%d hitlTimeout=%d",
+			cfg.AgentRuntimeMaxSteps, cfg.AgentRuntimeDefaultCommandTimeoutSeconds, cfg.AgentRuntimeHITLTimeoutSeconds)
+	}
+
+	t.Setenv("AGENT_RUNTIME_ENABLED", "true")
+	t.Setenv("AGENT_RUNTIME_SANDBOXD_ENDPOINT", "unix:///run/sandboxd/sandboxd.sock")
+	t.Setenv("AGENT_RUNTIME_SANDBOXD_AUTH_TOKEN", "secret-token")
+	t.Setenv("AGENT_RUNTIME_MAX_STEPS", "35")
+	t.Setenv("AGENT_RUNTIME_COMMAND_TIMEOUT_SECONDS", "90")
+	t.Setenv("AGENT_RUNTIME_HITL_TIMEOUT_SECONDS", "600")
+
+	cfg = mustLoad(t)
+	if !cfg.AgentRuntimeEnabled || cfg.AgentRuntimeSandboxdEndpoint != "unix:///run/sandboxd/sandboxd.sock" || cfg.AgentRuntimeSandboxdAuthToken != "secret-token" {
+		t.Fatalf("env overrides not applied: %+v", cfg)
+	}
+	if cfg.AgentRuntimeMaxSteps != 35 || cfg.AgentRuntimeDefaultCommandTimeoutSeconds != 90 || cfg.AgentRuntimeHITLTimeoutSeconds != 600 {
+		t.Fatalf("numeric env overrides not applied: maxSteps=%d cmdTimeout=%d hitlTimeout=%d",
+			cfg.AgentRuntimeMaxSteps, cfg.AgentRuntimeDefaultCommandTimeoutSeconds, cfg.AgentRuntimeHITLTimeoutSeconds)
+	}
+	if !cfg.Capabilities().AgentWorkspace {
+		t.Fatal("expected agentWorkspace capability to be true")
+	}
+}
+
+func TestValidateAgentRuntimeEndpointAndMTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		cert     string
+		key      string
+		wantErr  bool
+	}{
+		{name: "empty", endpoint: ""},
+		{name: "unix socket", endpoint: "unix:///run/sandboxd/sandboxd.sock"},
+		{name: "http endpoint", endpoint: "http://127.0.0.1:9443"},
+		{name: "https mTLS", endpoint: "https://sandboxd.internal:9443", cert: "/tmp/c.pem", key: "/tmp/k.pem"},
+		{name: "bad scheme", endpoint: "ftp://sandboxd.internal", wantErr: true},
+		{name: "http missing host", endpoint: "http://", wantErr: true},
+		{name: "cert without key", endpoint: "https://sandboxd.internal:9443", cert: "/tmp/c.pem", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfigForEnv("dev")
+			cfg.AgentRuntimeEnabled = true
+			cfg.AgentRuntimeSandboxdEndpoint = tc.endpoint
+			cfg.AgentRuntimeSandboxdTLSCertFile = tc.cert
+			cfg.AgentRuntimeSandboxdTLSKeyFile = tc.key
+			err := cfg.Validate()
+			if tc.wantErr && err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
 func validConfigForEnv(env string) Config {
 	return Config{
 		Env:               env,
@@ -462,6 +528,15 @@ func cleanupConfigEnv(t *testing.T) {
 		"MCP_USER_ASSERTION_TTL_SECONDS",
 		"DATA_ENCRYPTION_KEY",
 		"DATA_ENCRYPTION_KEYS_PREVIOUS",
+		"AGENT_RUNTIME_ENABLED",
+		"AGENT_RUNTIME_SANDBOXD_ENDPOINT",
+		"AGENT_RUNTIME_SANDBOXD_AUTH_TOKEN",
+		"AGENT_RUNTIME_SANDBOXD_TLS_CA_FILE",
+		"AGENT_RUNTIME_SANDBOXD_TLS_CERT_FILE",
+		"AGENT_RUNTIME_SANDBOXD_TLS_KEY_FILE",
+		"AGENT_RUNTIME_MAX_STEPS",
+		"AGENT_RUNTIME_COMMAND_TIMEOUT_SECONDS",
+		"AGENT_RUNTIME_HITL_TIMEOUT_SECONDS",
 	}
 	for _, key := range keys {
 		key := key

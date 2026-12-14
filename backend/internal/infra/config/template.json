@@ -143,5 +143,16 @@
       "schedule": "0 3 * * *",
       "retention_count": 7
     }
+  },
+  "agent_runtime": {
+    "enabled": false,
+    "sandboxd_endpoint": "",
+    "sandboxd_auth_token": "",
+    "sandboxd_tls_ca_file": "",
+    "sandboxd_tls_cert_file": "",
+    "sandboxd_tls_key_file": "",
+    "max_steps": 20,
+    "default_command_timeout_seconds": 60,
+    "hitl_timeout_seconds": 300
   }
 }

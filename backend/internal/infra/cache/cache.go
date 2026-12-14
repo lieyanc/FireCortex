@@ -29,6 +29,7 @@ type Backend interface {
 	Conversation() repository.ConversationCacheRepository
 	RateLimiter() RateLimiter
 	ProviderAuthBridge() repository.ProviderAuthBridgeRepository
+	AgentTrajectory() repository.AgentTrajectoryBus
 	Ping(ctx context.Context) error
 	Close() error
 }
@@ -39,14 +40,18 @@ func Open(cfg config.Config) (Backend, error) {
 	case "", "redis":
 		return openRedis(cfg)
 	case "memory":
-		return memoryBackend{cache: memory.New()}, nil
+		return memoryBackend{
+			cache:           memory.New(),
+			agentTrajectory: memory.NewAgentTrajectoryBus(),
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported cache driver %q", cfg.CacheDriver)
 	}
 }
 
 type memoryBackend struct {
-	cache *memory.Cache
+	cache           *memory.Cache
+	agentTrajectory *memory.AgentTrajectoryBus
 }
 
 func (memoryBackend) Name() string { return "memory" }
@@ -69,6 +74,10 @@ func (b memoryBackend) RateLimiter() RateLimiter {
 
 func (b memoryBackend) ProviderAuthBridge() repository.ProviderAuthBridgeRepository {
 	return memory.NewProviderAuthBridge(b.cache)
+}
+
+func (b memoryBackend) AgentTrajectory() repository.AgentTrajectoryBus {
+	return b.agentTrajectory
 }
 
 func (memoryBackend) Ping(context.Context) error { return nil }

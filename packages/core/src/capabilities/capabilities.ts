@@ -13,6 +13,7 @@ export const FEATURE_NAMES = [
   "contentModeration",
   "sharing",
   "desktopDownload",
+  "agentWorkspace",
 ] as const;
 
 export type Feature = (typeof FEATURE_NAMES)[number];
@@ -20,18 +21,26 @@ export type Feature = (typeof FEATURE_NAMES)[number];
 export type CapabilityFlags = Readonly<Record<Feature, boolean>>;
 
 /**
- * Every feature enabled. This is the behaviour of a server that predates the
- * capabilities endpoint, so it is also the fallback when the endpoint cannot
- * be reached: a client must never hide a feature the server actually has.
+ * Features that are opt-in per server deployment and default to `false` when
+ * missing from an older server's capabilities payload or before loading completes.
+ */
+const OPT_IN_FEATURES: ReadonlySet<Feature> = new Set<Feature>(["agentWorkspace"]);
+
+/**
+ * Default capability flags matching a server that predates opt-in capabilities,
+ * also used as the fallback when the endpoint cannot be reached: core features
+ * stay enabled while opt-in features such as `agentWorkspace` stay disabled
+ * unless the server explicitly advertises them.
  */
 export const ALL_ENABLED: CapabilityFlags = Object.freeze(
-  Object.fromEntries(FEATURE_NAMES.map((name) => [name, true])) as Record<Feature, boolean>,
+  Object.fromEntries(FEATURE_NAMES.map((name) => [name, !OPT_IN_FEATURES.has(name)])) as Record<Feature, boolean>,
 );
 
 /**
  * Turn a capabilities payload into a complete flag set. Tolerant by design:
  * unknown keys are ignored (a newer server may add features), missing or
- * non-boolean keys default to enabled (an older server does not know them).
+ * non-boolean keys fall back to `ALL_ENABLED` (true for core features, false
+ * for opt-in features such as `agentWorkspace`).
  */
 export function resolveCapabilities(input: unknown): CapabilityFlags {
   const features = featuresOf(input);

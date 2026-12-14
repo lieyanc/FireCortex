@@ -1,6 +1,9 @@
 package config
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Capabilities 是服务器向客户端声明的功能能力位。客户端据此决定显示什么，
 // 路由层据此拒绝不可用的功能；两者都不判断部署形态本身。
@@ -26,12 +29,14 @@ type Capabilities struct {
 	Sharing bool `json:"sharing"`
 	// DesktopDownload 向网页端用户推荐下载桌面端；只监听回环的服务器只会被桌面端自己连接。
 	DesktopDownload bool `json:"desktopDownload"`
+	// AgentWorkspace 云端持久化工作区与按需 Shell 沙箱（仅在启用 agent_runtime 且配置 sandboxd_endpoint 时为真）。
+	AgentWorkspace bool `json:"agentWorkspace"`
 }
 
 // Capabilities 从配置推导能力位；这是唯一的推导点。
 // 本地模式只服务一个自动登录的用户，多用户、身份、门禁类功能没有对象；
-// 用量计量保留，本地用户要看自己的花费。服务器模式全部开启，
-// 更细的"当前是否配置了 X"由各功能自己的端点回答。
+// 用量计量保留，本地用户要看自己的花费。服务器模式默认开启基础能力，
+// 可选的 agentWorkspace 仅在配置并启用 sandboxd 时为真。
 func (c Config) Capabilities() Capabilities {
 	if c.LocalMode {
 		return Capabilities{UsageMetering: true}
@@ -47,6 +52,7 @@ func (c Config) Capabilities() Capabilities {
 		ContentModeration: true,
 		Sharing:           true,
 		DesktopDownload:   true,
+		AgentWorkspace:    c.AgentRuntimeEnabled && strings.TrimSpace(c.AgentRuntimeSandboxdEndpoint) != "",
 	}
 }
 
@@ -74,6 +80,8 @@ func (c Capabilities) Enabled(name string) bool {
 		return c.Sharing
 	case "desktopDownload":
 		return c.DesktopDownload
+	case "agentWorkspace":
+		return c.AgentWorkspace
 	default:
 		return false
 	}

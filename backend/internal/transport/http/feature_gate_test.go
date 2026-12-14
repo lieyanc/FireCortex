@@ -14,11 +14,13 @@ import (
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
 	"github.com/lieyanc/FireCortex/backend/internal/pkg/token"
 	adminhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/admin"
+	agenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/agent"
 	announcementhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/announcement"
 	authhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/auth"
 	billinghttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/billing"
 	contentmoderationhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/contentmoderation"
 	conversationhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/conversation"
+	workspacehttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/workspace"
 )
 
 const gateTestSecret = "test-jwt-secret-value"
@@ -143,6 +145,8 @@ func gatedEngine(t *testing.T, cfg config.Config) *gin.Engine {
 		Announcement:      &announcementhttp.Module{Handler: &announcementhttp.Handler{}},
 		ContentModeration: &contentmoderationhttp.Module{Handler: &contentmoderationhttp.Handler{}},
 		Conversation:      &conversationhttp.Module{Handler: &conversationhttp.Handler{}},
+		Workspace:         &workspacehttp.Module{Handler: &workspacehttp.Handler{}},
+		Agent:             &agenthttp.Module{Handler: &agenthttp.Handler{}},
 	}, nil, nil)
 	if err != nil {
 		t.Fatalf("create engine: %v", err)
@@ -193,6 +197,74 @@ func TestServerModeNeverReturnsFeatureDisabled(t *testing.T) {
 		engine.ServeHTTP(recorder, adminRequest(t, route.method, route.path))
 		if strings.Contains(recorder.Body.String(), "feature.disabled") {
 			t.Errorf("%s %s: server mode must not report feature.disabled", route.method, route.path)
+		}
+	}
+}
+
+func TestAgentWorkspaceFeatureGateRoutes(t *testing.T) {
+	agentWorkspaceRoutes := []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/workspace/entries"},
+		{"GET", "/workspace/file?path=a.txt"},
+		{"PUT", "/workspace/file"},
+		{"POST", "/workspace/upload"},
+		{"DELETE", "/workspace/entry?path=a.txt"},
+		{"POST", "/workspace/move"},
+		{"GET", "/workspace/search?query=hi"},
+		{"GET", "/workspace/quota"},
+		{"POST", "/agent/runs"},
+		{"GET", "/agent/runs"},
+		{"GET", "/agent/runs/run_1"},
+		{"GET", "/agent/runs/run_1/stream"},
+		{"POST", "/agent/runs/run_1/cancel"},
+		{"POST", "/agent/runs/run_1/release-sandbox"},
+		{"GET", "/agent/approvals"},
+		{"POST", "/agent/approvals/apr_1/decision"},
+	}
+
+	// Default server mode (agent_runtime disabled) rejects all workspace & agent routes with 404 feature.disabled.
+	disabledEngine := gatedEngine(t, config.Config{})
+	for _, route := range agentWorkspaceRoutes {
+		recorder := httptest.NewRecorder()
+		disabledEngine.ServeHTTP(recorder, adminRequest(t, route.method, route.path))
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("disabled %s %s: expected 404, got %d", route.method, route.path, recorder.Code)
+			continue
+		}
+		var body struct {
+			ErrorCode string `json:"errorCode"`
+			Details   struct {
+				Feature string `json:"feature"`
+			} `json:"details"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Errorf("disabled %s %s: decode: %v", route.method, route.path, err)
+			continue
+		}
+		if body.ErrorCode != "feature.disabled" || body.Details.Feature != "agentWorkspace" {
+			t.Errorf("disabled %s %s: got %s/%s, want feature.disabled/agentWorkspace", route.method, route.path, body.ErrorCode, body.Details.Feature)
+		}
+	}
+
+	// Admin stats route must NOT be blocked by feature gate even when disabled.
+	statsRec := httptest.NewRecorder()
+	disabledEngine.ServeHTTP(statsRec, adminRequest(t, "GET", "/admin/agent-runtime/stats"))
+	if strings.Contains(statsRec.Body.String(), "feature.disabled") {
+		t.Fatalf("GET /admin/agent-runtime/stats must remain reachable when agentWorkspace is disabled")
+	}
+
+	// Enabled server mode allows routes past the feature gate.
+	enabledEngine := gatedEngine(t, config.Config{
+		AgentRuntimeEnabled:          true,
+		AgentRuntimeSandboxdEndpoint: "unix:///run/sandboxd/sandboxd.sock",
+	})
+	for _, route := range agentWorkspaceRoutes {
+		recorder := httptest.NewRecorder()
+		enabledEngine.ServeHTTP(recorder, adminRequest(t, route.method, route.path))
+		if strings.Contains(recorder.Body.String(), "feature.disabled") {
+			t.Errorf("enabled %s %s must not return feature.disabled", route.method, route.path)
 		}
 	}
 }

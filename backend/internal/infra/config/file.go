@@ -174,6 +174,17 @@ type fileConfig struct {
 			RetentionCount int    `json:"retention_count" yaml:"retention_count"`
 		} `json:"backup" yaml:"backup"`
 	} `json:"managed" yaml:"managed"`
+	AgentRuntime struct {
+		Enabled                      bool   `json:"enabled" yaml:"enabled"`
+		SandboxdEndpoint             string `json:"sandboxd_endpoint" yaml:"sandboxd_endpoint"`
+		SandboxdAuthToken            string `json:"sandboxd_auth_token" yaml:"sandboxd_auth_token"`
+		SandboxdTLSCAFile            string `json:"sandboxd_tls_ca_file" yaml:"sandboxd_tls_ca_file"`
+		SandboxdTLSCertFile          string `json:"sandboxd_tls_cert_file" yaml:"sandboxd_tls_cert_file"`
+		SandboxdTLSKeyFile           string `json:"sandboxd_tls_key_file" yaml:"sandboxd_tls_key_file"`
+		MaxSteps                     int    `json:"max_steps" yaml:"max_steps"`
+		DefaultCommandTimeoutSeconds int    `json:"default_command_timeout_seconds" yaml:"default_command_timeout_seconds"`
+		HITLTimeoutSeconds           int    `json:"hitl_timeout_seconds" yaml:"hitl_timeout_seconds"`
+	} `json:"agent_runtime" yaml:"agent_runtime"`
 }
 
 // templateConfig 返回内置模板解析出的默认配置。

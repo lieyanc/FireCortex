@@ -5,17 +5,45 @@ import (
 	"testing"
 )
 
-func TestCapabilitiesServerModeEnablesEverything(t *testing.T) {
+func TestCapabilitiesServerModeEnablesCoreAndGatesAgentWorkspace(t *testing.T) {
 	cfg := Config{}
 	for name, enabled := range cfg.Capabilities().Flags() {
+		want := name != "agentWorkspace"
+		if enabled != want {
+			t.Errorf("server mode default: %s = %v, want %v", name, enabled, want)
+		}
+	}
+
+	// Only enabled flag without endpoint keeps agentWorkspace false.
+	onlyFlag := Config{AgentRuntimeEnabled: true}
+	if onlyFlag.Capabilities().AgentWorkspace {
+		t.Fatal("agentWorkspace must remain false when sandboxd_endpoint is empty")
+	}
+
+	// Only endpoint without enabled flag keeps agentWorkspace false.
+	onlyEndpoint := Config{AgentRuntimeSandboxdEndpoint: "unix:///run/sandboxd/sandboxd.sock"}
+	if onlyEndpoint.Capabilities().AgentWorkspace {
+		t.Fatal("agentWorkspace must remain false when agent_runtime.enabled is false")
+	}
+
+	// Both enabled and non-empty endpoint enable agentWorkspace.
+	enabledCfg := Config{
+		AgentRuntimeEnabled:          true,
+		AgentRuntimeSandboxdEndpoint: "unix:///run/sandboxd/sandboxd.sock",
+	}
+	for name, enabled := range enabledCfg.Capabilities().Flags() {
 		if !enabled {
-			t.Errorf("server mode: %s should be enabled", name)
+			t.Errorf("server mode with agent runtime: %s should be enabled", name)
 		}
 	}
 }
 
 func TestCapabilitiesLocalModeKeepsOnlyMetering(t *testing.T) {
-	cfg := Config{LocalMode: true}
+	cfg := Config{
+		LocalMode:                    true,
+		AgentRuntimeEnabled:          true,
+		AgentRuntimeSandboxdEndpoint: "unix:///run/sandboxd/sandboxd.sock",
+	}
 	want := map[string]bool{
 		"multiUser":         false,
 		"registration":      false,
@@ -27,6 +55,7 @@ func TestCapabilitiesLocalModeKeepsOnlyMetering(t *testing.T) {
 		"contentModeration": false,
 		"sharing":           false,
 		"desktopDownload":   false,
+		"agentWorkspace":    false,
 	}
 	if got := cfg.Capabilities().Flags(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("local mode capabilities = %v, want %v", got, want)

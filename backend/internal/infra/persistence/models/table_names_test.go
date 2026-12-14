@@ -60,6 +60,9 @@ func TestTableNamesUseRestructuredDomains(t *testing.T) {
 		AnnouncementUserState{},
 		SystemSetting{},
 		UserSetting{},
+		AgentRun{},
+		AgentTrajectoryEvent{},
+		AgentApproval{},
 	}
 
 	deprecated := map[string]struct{}{

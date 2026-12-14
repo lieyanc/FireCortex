@@ -158,6 +158,9 @@ func migrate(db *gorm.DB, cfg config.Config) error {
 	}
 	tableComments["chat_conversation_project_mcp_tools"] = "项目默认 MCP 工具关联表"
 	tableComments["chat_conversation_project_skills"] = "项目默认 Skill 关联表"
+	tableComments["agent_runs"] = "云端 Agent 运行记录表"
+	tableComments["agent_trajectory_events"] = "Agent 追加式轨迹事件表"
+	tableComments["agent_approvals"] = "Agent 高风险工具人工审批表"
 
 	for table, comment := range tableComments {
 		statement := fmt.Sprintf(`COMMENT ON TABLE "%s" IS '%s'`, table, escapeSQLLiteral(comment))

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/lieyanc/FireCortex/backend/internal/application/admin"
+	appagent "github.com/lieyanc/FireCortex/backend/internal/application/agent"
 	"github.com/lieyanc/FireCortex/backend/internal/application/announcement"
 	"github.com/lieyanc/FireCortex/backend/internal/application/audit"
 	"github.com/lieyanc/FireCortex/backend/internal/application/auth"
@@ -44,6 +45,7 @@ import (
 	appupload "github.com/lieyanc/FireCortex/backend/internal/application/upload"
 	"github.com/lieyanc/FireCortex/backend/internal/application/user"
 	"github.com/lieyanc/FireCortex/backend/internal/application/usersettings"
+	appworkspace "github.com/lieyanc/FireCortex/backend/internal/application/workspace"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/cache"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/catalogdata"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
@@ -67,6 +69,7 @@ import (
 	stripepayment "github.com/lieyanc/FireCortex/backend/internal/infra/payment/stripe"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/persistence"
 	filecache "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/filecache"
+	agentrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/agent"
 	announcementrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/announcement"
 	auditrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/audit"
 	billingrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/billing"
@@ -87,11 +90,15 @@ import (
 	userrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/user"
 	usersettingsrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/usersettings"
 	platformruntime "github.com/lieyanc/FireCortex/backend/internal/infra/runtime"
+	"github.com/lieyanc/FireCortex/backend/internal/infra/sandboxd"
+	portsandbox "github.com/lieyanc/FireCortex/backend/internal/ports/sandbox"
+	portworkspace "github.com/lieyanc/FireCortex/backend/internal/ports/workspace"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/background"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/lifecycle"
 	sharedsecurity "github.com/lieyanc/FireCortex/backend/internal/shared/security"
 	platformhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http"
 	adminhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/admin"
+	agenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/agent"
 	announcementhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/announcement"
 	authhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/auth"
 	billinghttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/billing"
@@ -110,6 +117,7 @@ import (
 	uicomponenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/uicomponent"
 	userhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/user"
 	usersettingshttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/usersettings"
+	workspacehttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/workspace"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -128,7 +136,9 @@ type App struct {
 	embeddingClient        *embedding.Client
 	mediaArtifactClient    *mediaartifact.Client
 	moderationClient       *moderationclient.Client
+	sandboxdClient         *sandboxd.Client
 	conversationService    *conversation.Service
+	agentService           *appagent.Service
 	contentModeration      *appcontentmoderation.Service
 	authService            *auth.Service
 	runtimeCfg             *config.Runtime
@@ -589,6 +599,43 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		infraModule = infrahttp.NewModule(infrahttp.NewHandler(infraManager))
 	}
 
+	var sandboxdClient *sandboxd.Client
+	var workspacePort portworkspace.Client
+	var sandboxPort portsandbox.Client
+	if currentCfg := runtimeCfg.Snapshot(); currentCfg.Capabilities().AgentWorkspace {
+		sandboxdClient, err = sandboxd.NewClient(sandboxd.ClientConfig{
+			Endpoint:    currentCfg.AgentRuntimeSandboxdEndpoint,
+			AuthToken:   currentCfg.AgentRuntimeSandboxdAuthToken,
+			TLSCAFile:   currentCfg.AgentRuntimeSandboxdTLSCAFile,
+			TLSCertFile: currentCfg.AgentRuntimeSandboxdTLSCertFile,
+			TLSKeyFile:  currentCfg.AgentRuntimeSandboxdTLSKeyFile,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init sandboxd client: %w", err)
+		}
+		workspacePort = sandboxdClient
+		sandboxPort = sandboxdClient
+	}
+	workspaceService := appworkspace.NewService(runtimeCfg, workspacePort, log)
+	workspaceService.SetAuditWriter(auditService)
+	workspaceModule := workspacehttp.NewModule(workspacehttp.NewHandler(workspaceService))
+	agentRepo := agentrepo.NewRepo(db)
+	agentService := appagent.NewService(appagent.Dependencies{
+		Config:          runtimeCfg,
+		Repository:      agentRepo,
+		TrajectoryBus:   cacheBackend.AgentTrajectory(),
+		WorkspaceClient: workspacePort,
+		SandboxClient:   sandboxPort,
+		RouteResolver:   personalRouteResolver,
+		LLMClient:       llmClient,
+		MCPRepository:   mcpRepo,
+		MCPClient:       mcpClient,
+		Conversations:   conversationRepo,
+		AuditWriter:     auditService,
+		Logger:          log,
+	})
+	agentModule := agenthttp.NewModule(agenthttp.NewHandler(agentService, shutdownSignal))
+
 	hc := newHealthChecker(db, cacheBackend)
 	rateLimiter := cacheBackend.RateLimiter()
 	personalProviderHandler := personalproviderhttp.NewHandler(personalProviderService)
@@ -615,6 +662,8 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		System:            systemModule,
 		Infra:             infraModule,
 		PersonalProvider:  personalProviderModule,
+		Workspace:         workspaceModule,
+		Agent:             agentModule,
 		Shutdown:          shutdownSignal,
 		ErrorRecorder:     errorLogService,
 		StartupLog: func(log *zap.Logger) {
@@ -637,6 +686,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	}
 	embeddingService.StartBackgroundWorkers(backgroundCtx)
 	conversationService.StartBackgroundWorkers(backgroundCtx)
+	agentService.Start(backgroundCtx)
 	contentModerationService.StartBackgroundWorkers(backgroundCtx)
 	channelService.StartModelIconAssetCleanup(backgroundCtx)
 	if !cfg.LocalMode {
@@ -670,7 +720,9 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		embeddingClient:        embedClient,
 		mediaArtifactClient:    mediaArtifactClient,
 		moderationClient:       moderationClient,
+		sandboxdClient:         sandboxdClient,
 		conversationService:    conversationService,
+		agentService:           agentService,
 		contentModeration:      contentModerationService,
 		authService:            authService,
 		runtimeCfg:             runtimeCfg,
@@ -848,6 +900,9 @@ func (a *App) Close() {
 	if a.conversationService != nil {
 		a.conversationService.Close()
 	}
+	if a.agentService != nil {
+		a.agentService.Close()
+	}
 	if a.cache != nil {
 		_ = a.cache.Close()
 	}
@@ -871,6 +926,9 @@ func (a *App) Close() {
 	}
 	if a.moderationClient != nil {
 		a.moderationClient.CloseIdleConnections()
+	}
+	if a.sandboxdClient != nil {
+		a.sandboxdClient.CloseIdleConnections()
 	}
 	if a.db != nil {
 		if sqlDB, err := a.db.DB(); err == nil {

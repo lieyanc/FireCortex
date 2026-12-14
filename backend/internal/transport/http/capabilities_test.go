@@ -45,9 +45,18 @@ func TestCapabilitiesEndpoint(t *testing.T) {
 		t.Fatalf("expected %d features, got %d: %v", len(want), len(features), features)
 	}
 	for name, enabled := range features {
-		if !enabled {
-			t.Errorf("server mode: %s should be true", name)
+		want := name != "agentWorkspace"
+		if enabled != want {
+			t.Errorf("server mode default: %s = %v, want %v", name, enabled, want)
 		}
+	}
+
+	enabledFeatures, _ := capabilitiesOf(t, config.Config{
+		AgentRuntimeEnabled:          true,
+		AgentRuntimeSandboxdEndpoint: "unix:///run/sandboxd/sandboxd.sock",
+	})
+	if !enabledFeatures["agentWorkspace"] {
+		t.Errorf("server mode with agent runtime: agentWorkspace should be true")
 	}
 
 	local, _ := capabilitiesOf(t, config.Config{LocalMode: true})

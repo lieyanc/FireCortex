@@ -21,6 +21,7 @@ import (
 	"github.com/lieyanc/FireCortex/backend/internal/shared/lifecycle"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/response"
 	adminhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/admin"
+	agenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/agent"
 	announcementhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/announcement"
 	authhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/auth"
 	billinghttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/billing"
@@ -40,6 +41,7 @@ import (
 	uicomponenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/uicomponent"
 	userhttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/user"
 	usersettingshttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/usersettings"
+	workspacehttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/workspace"
 	"github.com/lieyanc/FireCortex/backend/internal/webui"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	"go.uber.org/zap"
@@ -80,6 +82,8 @@ type Modules struct {
 	System            *systemhttp.Module
 	Infra             *infrahttp.Module
 	PersonalProvider  *personalproviderhttp.Module
+	Workspace         *workspacehttp.Module
+	Agent             *agenthttp.Module
 	StartupLog        func(*zap.Logger)
 	// Shutdown 是进程关停排空信号；排空期间就绪探针返回 503，引导负载均衡摘除流量。
 	Shutdown *lifecycle.Shutdown
@@ -101,7 +105,7 @@ func (m Modules) hasAdminRoutes() bool {
 		m.UIComponent != nil ||
 		m.KnowledgeBase != nil ||
 		m.ContentModeration != nil ||
-		m.PersonalProvider != nil || m.System != nil || m.Infra != nil
+		m.PersonalProvider != nil || m.System != nil || m.Infra != nil || m.Agent != nil
 }
 
 // NewEngine 创建并注册 API 路由。
@@ -265,6 +269,12 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 	if modules.User != nil {
 		modules.User.RegisterRoutes(authRequired)
 	}
+	if modules.Workspace != nil {
+		modules.Workspace.RegisterRoutes(authRequired, gate)
+	}
+	if modules.Agent != nil {
+		modules.Agent.RegisterRoutes(authRequired, gate)
+	}
 	if modules.hasAdminRoutes() {
 		adminGroup := authRequired.Group("/admin")
 		adminGroup.Use(middleware.AdminOnly())
@@ -312,6 +322,9 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 		}
 		if modules.PersonalProvider != nil {
 			modules.PersonalProvider.RegisterAdminRoutes(adminGroup)
+		}
+		if modules.Agent != nil {
+			modules.Agent.RegisterAdminRoutes(adminGroup)
 		}
 	}
 

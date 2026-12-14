@@ -361,6 +361,16 @@ type Config struct {
 	ManagedBackupDir             string
 	ManagedBackupSchedule        string
 	ManagedBackupRetentionCount  int
+	// 通用云端 Agent Runtime 与 sandboxd 客户端配置
+	AgentRuntimeEnabled                      bool
+	AgentRuntimeSandboxdEndpoint             string
+	AgentRuntimeSandboxdAuthToken            string
+	AgentRuntimeSandboxdTLSCAFile            string
+	AgentRuntimeSandboxdTLSCertFile          string
+	AgentRuntimeSandboxdTLSKeyFile           string
+	AgentRuntimeMaxSteps                     int
+	AgentRuntimeDefaultCommandTimeoutSeconds int
+	AgentRuntimeHITLTimeoutSeconds           int
 
 	// ── 动态配置（由 DB 种子初始化默认值，settings.RuntimeSettings.ApplyTo 覆盖） ──
 	// 认证配置
@@ -558,119 +568,126 @@ func buildConfig(path string, fc fileConfig) Config {
 	}
 	return Config{
 		// 静态基础设施
-		ConfigFile:                   path,
-		AppName:                      envOr("APP_NAME", fc.App.Name, def.App.Name),
-		Env:                          normalizeEnv(envOrNonEmpty("APP_ENV", fc.App.Env, def.App.Env)),
-		BrandTitle:                   valueOrDefault(fc.Branding.Title, def.Branding.Title),
-		BrandShortName:               valueOrDefault(fc.Branding.ShortName, def.Branding.ShortName),
-		BrandDescription:             valueOrDefault(fc.Branding.Description, def.Branding.Description),
-		BrandLogoURL:                 strings.TrimSpace(fc.Branding.LogoURL),
-		BrandFaviconURL:              valueOrDefault(fc.Branding.FaviconURL, def.Branding.FaviconURL),
-		BrandPWAIcon192URL:           valueOrDefault(fc.Branding.PWAIcon192URL, def.Branding.PWAIcon192URL),
-		BrandPWAIcon512URL:           valueOrDefault(fc.Branding.PWAIcon512URL, def.Branding.PWAIcon512URL),
-		BrandPWAMaskableIcon512URL:   valueOrDefault(fc.Branding.PWAMaskableIcon512URL, def.Branding.PWAMaskableIcon512URL),
-		BrandAppleTouchIcon180URL:    valueOrDefault(fc.Branding.AppleTouchIcon180URL, def.Branding.AppleTouchIcon180URL),
-		HTTPPort:                     envOr("HTTP_PORT", fc.Server.HTTPPort, def.Server.HTTPPort),
-		CORSAllowOrigin:              envOr("CORS_ALLOW_ORIGIN", fc.Server.CORSAllowOrigin, def.Server.CORSAllowOrigin),
-		TrustedProxies:               envOr("TRUSTED_PROXIES", fc.Server.TrustedProxies, def.Server.TrustedProxies),
-		PublicAPIBaseURL:             envOr("PUBLIC_API_BASE_URL", fc.Server.PublicAPIBaseURL, def.Server.PublicAPIBaseURL),
-		PublicWebBaseURL:             envOr("PUBLIC_WEB_BASE_URL", fc.Server.PublicWebBaseURL, def.Server.PublicWebBaseURL),
-		FrontendDistDir:              envOrPath("FRONTEND_DIST_DIR", fc.Server.FrontendDistDir, def.Server.FrontendDistDir, sourceDir),
-		HTTPReadHeaderTimeoutSeconds: envOrInt("HTTP_READ_HEADER_TIMEOUT_SECONDS", fc.Server.ReadHeaderTimeoutSeconds, def.Server.ReadHeaderTimeoutSeconds),
-		HTTPReadTimeoutSeconds:       envOrInt("HTTP_READ_TIMEOUT_SECONDS", fc.Server.ReadTimeoutSeconds, def.Server.ReadTimeoutSeconds),
-		HTTPIdleTimeoutSeconds:       envOrInt("HTTP_IDLE_TIMEOUT_SECONDS", fc.Server.IdleTimeoutSeconds, def.Server.IdleTimeoutSeconds),
-		HTTPMaxHeaderBytes:           envOrInt("HTTP_MAX_HEADER_BYTES", fc.Server.MaxHeaderBytes, def.Server.MaxHeaderBytes),
-		HTTPShutdownTimeoutSeconds:   envOrInt("HTTP_SHUTDOWN_TIMEOUT_SECONDS", fc.Server.ShutdownTimeoutSeconds, def.Server.ShutdownTimeoutSeconds),
-		JWTSecret:                    envOr("JWT_SECRET", fc.Security.JWTSecret, defaultJWTSecret),
-		MCPUserContextSecret:         envOr("MCP_USER_CONTEXT_SECRET", fc.Security.MCPUserContextSecret, def.Security.MCPUserContextSecret),
-
-		MCPUserAssertionEd25519PrivateKey: envOr("MCP_USER_ASSERTION_ED25519_PRIVATE_KEY", fc.Security.MCPUserAssertionEd25519PrivateKey, def.Security.MCPUserAssertionEd25519PrivateKey),
-		MCPUserAssertionTTLSeconds:        envOrInt("MCP_USER_ASSERTION_TTL_SECONDS", fc.Security.MCPUserAssertionTTLSeconds, def.Security.MCPUserAssertionTTLSeconds),
-
-		DataEncryptionKeysPrevious:   envOrList("DATA_ENCRYPTION_KEYS_PREVIOUS", fc.Security.DataEncryptionKeysPrevious),
-		DataEncryptionKey:            envOr("DATA_ENCRYPTION_KEY", fc.Security.DataEncryptionKey, defaultDataEncryptionKey),
-		SSRFProtectionEnabled:        envOrBool("SSRF_PROTECTION_ENABLED", fc.Security.SSRFProtectionEnabled),
-		SSRFAllowedHosts:             envOr("SSRF_ALLOWED_HOSTS", fc.Security.SSRFAllowedHosts, def.Security.SSRFAllowedHosts),
-		SSRFAllowedCIDRs:             envOr("SSRF_ALLOWED_CIDRS", fc.Security.SSRFAllowedCIDRs, def.Security.SSRFAllowedCIDRs),
-		DatabaseDriver:               normalizeDatabaseDriver(envOr("DATABASE_DRIVER", fc.Database.Driver, def.Database.Driver)),
-		PostgresDSN:                  normalizePostgresDSN(envOr("POSTGRES_DSN", fc.Database.Postgres.DSN, def.Database.Postgres.DSN)),
-		PostgresMaxOpenConns:         envOrInt("POSTGRES_MAX_OPEN_CONNS", fc.Database.Postgres.MaxOpenConns, def.Database.Postgres.MaxOpenConns),
-		PostgresMaxIdleConns:         envOrInt("POSTGRES_MAX_IDLE_CONNS", fc.Database.Postgres.MaxIdleConns, def.Database.Postgres.MaxIdleConns),
-		PostgresConnMaxLifetimeMin:   envOrInt("POSTGRES_CONN_MAX_LIFETIME_MINUTES", fc.Database.Postgres.ConnMaxLifetimeMin, def.Database.Postgres.ConnMaxLifetimeMin),
-		PostgresConnMaxIdleTimeMin:   envOrInt("POSTGRES_CONN_MAX_IDLE_TIME_MINUTES", fc.Database.Postgres.ConnMaxIdleTimeMin, def.Database.Postgres.ConnMaxIdleTimeMin),
-		SQLitePath:                   envOrPath("SQLITE_PATH", fc.Database.SQLite.Path, def.Database.SQLite.Path, sourceDir),
-		SQLiteDSN:                    envOr("SQLITE_DSN", fc.Database.SQLite.DSN, def.Database.SQLite.DSN),
-		SQLiteMaxOpenConns:           envOrInt("SQLITE_MAX_OPEN_CONNS", fc.Database.SQLite.MaxOpenConns, def.Database.SQLite.MaxOpenConns),
-		SQLiteBusyTimeoutMS:          envOrInt("SQLITE_BUSY_TIMEOUT_MS", fc.Database.SQLite.BusyTimeoutMS, def.Database.SQLite.BusyTimeoutMS),
-		SQLiteCacheSizeKB:            envOrInt("SQLITE_CACHE_SIZE_KB", fc.Database.SQLite.CacheSizeKB, def.Database.SQLite.CacheSizeKB),
-		SQLiteMmapSizeBytes:          envOrInt64("SQLITE_MMAP_SIZE_BYTES", fc.Database.SQLite.MmapSizeBytes, def.Database.SQLite.MmapSizeBytes),
-		SQLiteSynchronous:            normalizeSQLiteSynchronous(envOr("SQLITE_SYNCHRONOUS", fc.Database.SQLite.Synchronous, def.Database.SQLite.Synchronous)),
-		SQLiteTempStore:              normalizeSQLiteTempStore(envOr("SQLITE_TEMP_STORE", fc.Database.SQLite.TempStore, def.Database.SQLite.TempStore)),
-		CacheDriver:                  normalizeCacheDriver(envOr("CACHE_DRIVER", fc.Cache.Driver, def.Cache.Driver)),
-		RedisAddr:                    envOr("REDIS_ADDR", fc.Database.Redis.Addr, def.Database.Redis.Addr),
-		RedisUsername:                envOr("REDIS_USERNAME", fc.Database.Redis.Username, def.Database.Redis.Username),
-		RedisPassword:                envOr("REDIS_PASSWORD", fc.Database.Redis.Password, def.Database.Redis.Password),
-		RedisDB:                      envOrInt("REDIS_DB", fc.Database.Redis.DB, def.Database.Redis.DB),
-		RedisTLSEnabled:              envOrBool("REDIS_TLS_ENABLED", fc.Database.Redis.TLSEnabled),
-		RedisTLSInsecureSkipVerify:   envOrBool("REDIS_TLS_INSECURE_SKIP_VERIFY", fc.Database.Redis.TLSInsecureSkipVerify),
-		StorageBackend:               envOr("STORAGE_BACKEND", fc.Storage.Backend, def.Storage.Backend),
-		StorageRootDir:               envOrPath("STORAGE_ROOT_DIR", fc.Storage.Local.RootDir, def.Storage.Local.RootDir, sourceDir),
-		StorageS3Endpoint:            envOr("STORAGE_S3_ENDPOINT", fc.Storage.S3.Endpoint, def.Storage.S3.Endpoint),
-		StorageS3Region:              envOr("STORAGE_S3_REGION", fc.Storage.S3.Region, def.Storage.S3.Region),
-		StorageS3Bucket:              envOr("STORAGE_S3_BUCKET", fc.Storage.S3.Bucket, def.Storage.S3.Bucket),
-		StorageS3Prefix:              envOr("STORAGE_S3_PREFIX", fc.Storage.S3.Prefix, def.Storage.S3.Prefix),
-		StorageS3AccessKeyID:         envOr("STORAGE_S3_ACCESS_KEY_ID", fc.Storage.S3.AccessKeyID, def.Storage.S3.AccessKeyID),
-		StorageS3SecretAccessKey:     envOr("STORAGE_S3_SECRET_ACCESS_KEY", fc.Storage.S3.SecretAccessKey, def.Storage.S3.SecretAccessKey),
-		StorageS3ForcePathStyle:      envOrBool("STORAGE_S3_FORCE_PATH_STYLE", fc.Storage.S3.ForcePathStyle),
-		AdminUsername:                defaultAdminUsername,
-		AdminDisplayName:             defaultAdminDisplayName,
-		GeoIPProvider:                envOr("GEOIP_PROVIDER", fc.GeoIP.Provider, def.GeoIP.Provider),
-		GeoIPBaseURL:                 envOr("GEOIP_BASE_URL", fc.GeoIP.BaseURL, def.GeoIP.BaseURL),
-		GeoIPToken:                   envOr("GEOIP_TOKEN", fc.GeoIP.Token, def.GeoIP.Token),
-		GeoIPTimeoutMS:               envOrInt("GEOIP_TIMEOUT_MS", fc.GeoIP.TimeoutMS, def.GeoIP.TimeoutMS),
-		GeoIPDatabaseURL:             envOr("GEOIP_DATABASE_URL", fc.GeoIP.DatabaseURL, def.GeoIP.DatabaseURL),
-		GeoIPDatabasePath:            envOrPath("GEOIP_DATABASE_PATH", fc.GeoIP.DatabasePath, def.GeoIP.DatabasePath, sourceDir),
-		GeoIPDatabaseMaxBytes:        envOrInt64("GEOIP_DATABASE_MAX_BYTES", fc.GeoIP.DatabaseMaxBytes, def.GeoIP.DatabaseMaxBytes),
-		GeoIPRefreshIntervalHours:    envOrInt("GEOIP_REFRESH_INTERVAL_HOURS", fc.GeoIP.RefreshIntervalHours, def.GeoIP.RefreshIntervalHours),
-		SMTPHost:                     "",
-		SMTPPort:                     587,
-		SMTPUsername:                 "",
-		SMTPPassword:                 "",
-		SMTPFrom:                     "",
-		TurnstileSiteverifyURL:       envOr("TURNSTILE_SITEVERIFY_URL", fc.Security.TurnstileSiteverifyURL, def.Security.TurnstileSiteverifyURL),
-		OTelEnabled:                  envOrBoolOptional("OTEL_ENABLED", fc.Observability.Tracing.Enabled),
-		OTelExporterOTLPEndpoint:     envOr("OTEL_EXPORTER_OTLP_ENDPOINT", fc.Observability.Tracing.Endpoint, def.Observability.Tracing.Endpoint),
-		OTelExporterOTLPHeaders:      envOr("OTEL_EXPORTER_OTLP_HEADERS", fc.Observability.Tracing.Headers, def.Observability.Tracing.Headers),
-		OTelExporterOTLPInsecure:     envOrBool("OTEL_EXPORTER_OTLP_INSECURE", fc.Observability.Tracing.Insecure),
-		OTelExporterOTLPProtocol:     normalizeOTelExporterOTLPProtocol(envOr("OTEL_EXPORTER_OTLP_PROTOCOL", fc.Observability.Tracing.Protocol, def.Observability.Tracing.Protocol)),
-		OTelSamplingRate:             envOrFloat("OTEL_TRACES_SAMPLER_ARG", envOrFloat("OTEL_SAMPLING_RATE", fc.Observability.Tracing.SamplingRate, def.Observability.Tracing.SamplingRate), def.Observability.Tracing.SamplingRate),
-		UpdateEnabled:                envOrBool("UPDATE_ENABLED", fc.Update.Enabled),
-		UpdateChannel:                envOr("UPDATE_CHANNEL", fc.Update.Channel, def.Update.Channel),
-		UpdateCheckIntervalSeconds:   envOrInt("UPDATE_CHECK_INTERVAL_SECONDS", fc.Update.CheckIntervalSeconds, def.Update.CheckIntervalSeconds),
-		UpdateSource:                 envOr("UPDATE_SOURCE", fc.Update.Source, def.Update.Source),
-		UpdateProxyBaseURL:           envOr("UPDATE_PROXY_BASE_URL", fc.Update.ProxyBaseURL, def.Update.ProxyBaseURL),
-		UpdateRepo:                   envOr("UPDATE_REPO", fc.Update.Repo, def.Update.Repo),
-		UpdateDownloadDir:            envOrPath("UPDATE_DOWNLOAD_DIR", fc.Update.DownloadDir, def.Update.DownloadDir, sourceDir),
-		BootstrapCompleted:           envOrBool("BOOTSTRAP_COMPLETED", fc.Bootstrap.Completed),
-		ManagedDockerHost:            envOr("MANAGED_DOCKER_HOST", fc.Managed.DockerHost, def.Managed.DockerHost),
-		ManagedNetwork:               envOr("MANAGED_NETWORK", fc.Managed.Network, def.Managed.Network),
-		ManagedDataDir:               envOrPath("MANAGED_DATA_DIR", fc.Managed.DataDir, def.Managed.DataDir, sourceDir),
-		ManagedRegistryMirror:        envOr("MANAGED_REGISTRY_MIRROR", fc.Managed.RegistryMirror, def.Managed.RegistryMirror),
-		ManagedComposeSync:           envOrBool("MANAGED_COMPOSE_SYNC", fc.Managed.ComposeSync),
-		ManagedPostgresEnabled:       envOrBool("MANAGED_POSTGRES_ENABLED", fc.Managed.Postgres.Enabled),
-		ManagedPostgresImage:         envOr("MANAGED_POSTGRES_IMAGE", fc.Managed.Postgres.Image, def.Managed.Postgres.Image),
-		ManagedPostgresPort:          envOrInt("MANAGED_POSTGRES_PORT", fc.Managed.Postgres.Port, def.Managed.Postgres.Port),
-		ManagedPostgresDataDir:       envOrPath("MANAGED_POSTGRES_DATA_DIR", fc.Managed.Postgres.DataDir, def.Managed.Postgres.DataDir, sourceDir),
-		ManagedPostgresMemoryLimitMB: envOrInt("MANAGED_POSTGRES_MEMORY_LIMIT_MB", fc.Managed.Postgres.MemoryLimitMB, def.Managed.Postgres.MemoryLimitMB),
-		ManagedRedisEnabled:          envOrBool("MANAGED_REDIS_ENABLED", fc.Managed.Redis.Enabled),
-		ManagedRedisImage:            envOr("MANAGED_REDIS_IMAGE", fc.Managed.Redis.Image, def.Managed.Redis.Image),
-		ManagedRedisPort:             envOrInt("MANAGED_REDIS_PORT", fc.Managed.Redis.Port, def.Managed.Redis.Port),
-		ManagedRedisDataDir:          envOrPath("MANAGED_REDIS_DATA_DIR", fc.Managed.Redis.DataDir, def.Managed.Redis.DataDir, sourceDir),
-		ManagedRedisMemoryLimitMB:    envOrInt("MANAGED_REDIS_MEMORY_LIMIT_MB", fc.Managed.Redis.MemoryLimitMB, def.Managed.Redis.MemoryLimitMB),
-		ManagedBackupEnabled:         envOrBool("MANAGED_BACKUP_ENABLED", fc.Managed.Backup.Enabled),
-		ManagedBackupDir:             envOrPath("MANAGED_BACKUP_DIR", fc.Managed.Backup.Dir, def.Managed.Backup.Dir, sourceDir),
-		ManagedBackupSchedule:        envOr("MANAGED_BACKUP_SCHEDULE", fc.Managed.Backup.Schedule, def.Managed.Backup.Schedule),
-		ManagedBackupRetentionCount:  envOrInt("MANAGED_BACKUP_RETENTION_COUNT", fc.Managed.Backup.RetentionCount, def.Managed.Backup.RetentionCount),
+		ConfigFile:                               path,
+		AppName:                                  envOr("APP_NAME", fc.App.Name, def.App.Name),
+		Env:                                      normalizeEnv(envOrNonEmpty("APP_ENV", fc.App.Env, def.App.Env)),
+		BrandTitle:                               valueOrDefault(fc.Branding.Title, def.Branding.Title),
+		BrandShortName:                           valueOrDefault(fc.Branding.ShortName, def.Branding.ShortName),
+		BrandDescription:                         valueOrDefault(fc.Branding.Description, def.Branding.Description),
+		BrandLogoURL:                             strings.TrimSpace(fc.Branding.LogoURL),
+		BrandFaviconURL:                          valueOrDefault(fc.Branding.FaviconURL, def.Branding.FaviconURL),
+		BrandPWAIcon192URL:                       valueOrDefault(fc.Branding.PWAIcon192URL, def.Branding.PWAIcon192URL),
+		BrandPWAIcon512URL:                       valueOrDefault(fc.Branding.PWAIcon512URL, def.Branding.PWAIcon512URL),
+		BrandPWAMaskableIcon512URL:               valueOrDefault(fc.Branding.PWAMaskableIcon512URL, def.Branding.PWAMaskableIcon512URL),
+		BrandAppleTouchIcon180URL:                valueOrDefault(fc.Branding.AppleTouchIcon180URL, def.Branding.AppleTouchIcon180URL),
+		HTTPPort:                                 envOr("HTTP_PORT", fc.Server.HTTPPort, def.Server.HTTPPort),
+		CORSAllowOrigin:                          envOr("CORS_ALLOW_ORIGIN", fc.Server.CORSAllowOrigin, def.Server.CORSAllowOrigin),
+		TrustedProxies:                           envOr("TRUSTED_PROXIES", fc.Server.TrustedProxies, def.Server.TrustedProxies),
+		PublicAPIBaseURL:                         envOr("PUBLIC_API_BASE_URL", fc.Server.PublicAPIBaseURL, def.Server.PublicAPIBaseURL),
+		PublicWebBaseURL:                         envOr("PUBLIC_WEB_BASE_URL", fc.Server.PublicWebBaseURL, def.Server.PublicWebBaseURL),
+		FrontendDistDir:                          envOrPath("FRONTEND_DIST_DIR", fc.Server.FrontendDistDir, def.Server.FrontendDistDir, sourceDir),
+		HTTPReadHeaderTimeoutSeconds:             envOrInt("HTTP_READ_HEADER_TIMEOUT_SECONDS", fc.Server.ReadHeaderTimeoutSeconds, def.Server.ReadHeaderTimeoutSeconds),
+		HTTPReadTimeoutSeconds:                   envOrInt("HTTP_READ_TIMEOUT_SECONDS", fc.Server.ReadTimeoutSeconds, def.Server.ReadTimeoutSeconds),
+		HTTPIdleTimeoutSeconds:                   envOrInt("HTTP_IDLE_TIMEOUT_SECONDS", fc.Server.IdleTimeoutSeconds, def.Server.IdleTimeoutSeconds),
+		HTTPMaxHeaderBytes:                       envOrInt("HTTP_MAX_HEADER_BYTES", fc.Server.MaxHeaderBytes, def.Server.MaxHeaderBytes),
+		HTTPShutdownTimeoutSeconds:               envOrInt("HTTP_SHUTDOWN_TIMEOUT_SECONDS", fc.Server.ShutdownTimeoutSeconds, def.Server.ShutdownTimeoutSeconds),
+		JWTSecret:                                envOr("JWT_SECRET", fc.Security.JWTSecret, defaultJWTSecret),
+		MCPUserContextSecret:                     envOr("MCP_USER_CONTEXT_SECRET", fc.Security.MCPUserContextSecret, def.Security.MCPUserContextSecret),
+		MCPUserAssertionEd25519PrivateKey:        envOr("MCP_USER_ASSERTION_ED25519_PRIVATE_KEY", fc.Security.MCPUserAssertionEd25519PrivateKey, def.Security.MCPUserAssertionEd25519PrivateKey),
+		MCPUserAssertionTTLSeconds:               envOrInt("MCP_USER_ASSERTION_TTL_SECONDS", fc.Security.MCPUserAssertionTTLSeconds, def.Security.MCPUserAssertionTTLSeconds),
+		DataEncryptionKeysPrevious:               envOrList("DATA_ENCRYPTION_KEYS_PREVIOUS", fc.Security.DataEncryptionKeysPrevious),
+		DataEncryptionKey:                        envOr("DATA_ENCRYPTION_KEY", fc.Security.DataEncryptionKey, defaultDataEncryptionKey),
+		SSRFProtectionEnabled:                    envOrBool("SSRF_PROTECTION_ENABLED", fc.Security.SSRFProtectionEnabled),
+		SSRFAllowedHosts:                         envOr("SSRF_ALLOWED_HOSTS", fc.Security.SSRFAllowedHosts, def.Security.SSRFAllowedHosts),
+		SSRFAllowedCIDRs:                         envOr("SSRF_ALLOWED_CIDRS", fc.Security.SSRFAllowedCIDRs, def.Security.SSRFAllowedCIDRs),
+		DatabaseDriver:                           normalizeDatabaseDriver(envOr("DATABASE_DRIVER", fc.Database.Driver, def.Database.Driver)),
+		PostgresDSN:                              normalizePostgresDSN(envOr("POSTGRES_DSN", fc.Database.Postgres.DSN, def.Database.Postgres.DSN)),
+		PostgresMaxOpenConns:                     envOrInt("POSTGRES_MAX_OPEN_CONNS", fc.Database.Postgres.MaxOpenConns, def.Database.Postgres.MaxOpenConns),
+		PostgresMaxIdleConns:                     envOrInt("POSTGRES_MAX_IDLE_CONNS", fc.Database.Postgres.MaxIdleConns, def.Database.Postgres.MaxIdleConns),
+		PostgresConnMaxLifetimeMin:               envOrInt("POSTGRES_CONN_MAX_LIFETIME_MINUTES", fc.Database.Postgres.ConnMaxLifetimeMin, def.Database.Postgres.ConnMaxLifetimeMin),
+		PostgresConnMaxIdleTimeMin:               envOrInt("POSTGRES_CONN_MAX_IDLE_TIME_MINUTES", fc.Database.Postgres.ConnMaxIdleTimeMin, def.Database.Postgres.ConnMaxIdleTimeMin),
+		SQLitePath:                               envOrPath("SQLITE_PATH", fc.Database.SQLite.Path, def.Database.SQLite.Path, sourceDir),
+		SQLiteDSN:                                envOr("SQLITE_DSN", fc.Database.SQLite.DSN, def.Database.SQLite.DSN),
+		SQLiteMaxOpenConns:                       envOrInt("SQLITE_MAX_OPEN_CONNS", fc.Database.SQLite.MaxOpenConns, def.Database.SQLite.MaxOpenConns),
+		SQLiteBusyTimeoutMS:                      envOrInt("SQLITE_BUSY_TIMEOUT_MS", fc.Database.SQLite.BusyTimeoutMS, def.Database.SQLite.BusyTimeoutMS),
+		SQLiteCacheSizeKB:                        envOrInt("SQLITE_CACHE_SIZE_KB", fc.Database.SQLite.CacheSizeKB, def.Database.SQLite.CacheSizeKB),
+		SQLiteMmapSizeBytes:                      envOrInt64("SQLITE_MMAP_SIZE_BYTES", fc.Database.SQLite.MmapSizeBytes, def.Database.SQLite.MmapSizeBytes),
+		SQLiteSynchronous:                        normalizeSQLiteSynchronous(envOr("SQLITE_SYNCHRONOUS", fc.Database.SQLite.Synchronous, def.Database.SQLite.Synchronous)),
+		SQLiteTempStore:                          normalizeSQLiteTempStore(envOr("SQLITE_TEMP_STORE", fc.Database.SQLite.TempStore, def.Database.SQLite.TempStore)),
+		CacheDriver:                              normalizeCacheDriver(envOr("CACHE_DRIVER", fc.Cache.Driver, def.Cache.Driver)),
+		RedisAddr:                                envOr("REDIS_ADDR", fc.Database.Redis.Addr, def.Database.Redis.Addr),
+		RedisUsername:                            envOr("REDIS_USERNAME", fc.Database.Redis.Username, def.Database.Redis.Username),
+		RedisPassword:                            envOr("REDIS_PASSWORD", fc.Database.Redis.Password, def.Database.Redis.Password),
+		RedisDB:                                  envOrInt("REDIS_DB", fc.Database.Redis.DB, def.Database.Redis.DB),
+		RedisTLSEnabled:                          envOrBool("REDIS_TLS_ENABLED", fc.Database.Redis.TLSEnabled),
+		RedisTLSInsecureSkipVerify:               envOrBool("REDIS_TLS_INSECURE_SKIP_VERIFY", fc.Database.Redis.TLSInsecureSkipVerify),
+		StorageBackend:                           envOr("STORAGE_BACKEND", fc.Storage.Backend, def.Storage.Backend),
+		StorageRootDir:                           envOrPath("STORAGE_ROOT_DIR", fc.Storage.Local.RootDir, def.Storage.Local.RootDir, sourceDir),
+		StorageS3Endpoint:                        envOr("STORAGE_S3_ENDPOINT", fc.Storage.S3.Endpoint, def.Storage.S3.Endpoint),
+		StorageS3Region:                          envOr("STORAGE_S3_REGION", fc.Storage.S3.Region, def.Storage.S3.Region),
+		StorageS3Bucket:                          envOr("STORAGE_S3_BUCKET", fc.Storage.S3.Bucket, def.Storage.S3.Bucket),
+		StorageS3Prefix:                          envOr("STORAGE_S3_PREFIX", fc.Storage.S3.Prefix, def.Storage.S3.Prefix),
+		StorageS3AccessKeyID:                     envOr("STORAGE_S3_ACCESS_KEY_ID", fc.Storage.S3.AccessKeyID, def.Storage.S3.AccessKeyID),
+		StorageS3SecretAccessKey:                 envOr("STORAGE_S3_SECRET_ACCESS_KEY", fc.Storage.S3.SecretAccessKey, def.Storage.S3.SecretAccessKey),
+		StorageS3ForcePathStyle:                  envOrBool("STORAGE_S3_FORCE_PATH_STYLE", fc.Storage.S3.ForcePathStyle),
+		AdminUsername:                            defaultAdminUsername,
+		AdminDisplayName:                         defaultAdminDisplayName,
+		GeoIPProvider:                            envOr("GEOIP_PROVIDER", fc.GeoIP.Provider, def.GeoIP.Provider),
+		GeoIPBaseURL:                             envOr("GEOIP_BASE_URL", fc.GeoIP.BaseURL, def.GeoIP.BaseURL),
+		GeoIPToken:                               envOr("GEOIP_TOKEN", fc.GeoIP.Token, def.GeoIP.Token),
+		GeoIPTimeoutMS:                           envOrInt("GEOIP_TIMEOUT_MS", fc.GeoIP.TimeoutMS, def.GeoIP.TimeoutMS),
+		GeoIPDatabaseURL:                         envOr("GEOIP_DATABASE_URL", fc.GeoIP.DatabaseURL, def.GeoIP.DatabaseURL),
+		GeoIPDatabasePath:                        envOrPath("GEOIP_DATABASE_PATH", fc.GeoIP.DatabasePath, def.GeoIP.DatabasePath, sourceDir),
+		GeoIPDatabaseMaxBytes:                    envOrInt64("GEOIP_DATABASE_MAX_BYTES", fc.GeoIP.DatabaseMaxBytes, def.GeoIP.DatabaseMaxBytes),
+		GeoIPRefreshIntervalHours:                envOrInt("GEOIP_REFRESH_INTERVAL_HOURS", fc.GeoIP.RefreshIntervalHours, def.GeoIP.RefreshIntervalHours),
+		SMTPHost:                                 "",
+		SMTPPort:                                 587,
+		SMTPUsername:                             "",
+		SMTPPassword:                             "",
+		SMTPFrom:                                 "",
+		TurnstileSiteverifyURL:                   envOr("TURNSTILE_SITEVERIFY_URL", fc.Security.TurnstileSiteverifyURL, def.Security.TurnstileSiteverifyURL),
+		OTelEnabled:                              envOrBoolOptional("OTEL_ENABLED", fc.Observability.Tracing.Enabled),
+		OTelExporterOTLPEndpoint:                 envOr("OTEL_EXPORTER_OTLP_ENDPOINT", fc.Observability.Tracing.Endpoint, def.Observability.Tracing.Endpoint),
+		OTelExporterOTLPHeaders:                  envOr("OTEL_EXPORTER_OTLP_HEADERS", fc.Observability.Tracing.Headers, def.Observability.Tracing.Headers),
+		OTelExporterOTLPInsecure:                 envOrBool("OTEL_EXPORTER_OTLP_INSECURE", fc.Observability.Tracing.Insecure),
+		OTelExporterOTLPProtocol:                 normalizeOTelExporterOTLPProtocol(envOr("OTEL_EXPORTER_OTLP_PROTOCOL", fc.Observability.Tracing.Protocol, def.Observability.Tracing.Protocol)),
+		OTelSamplingRate:                         envOrFloat("OTEL_TRACES_SAMPLER_ARG", envOrFloat("OTEL_SAMPLING_RATE", fc.Observability.Tracing.SamplingRate, def.Observability.Tracing.SamplingRate), def.Observability.Tracing.SamplingRate),
+		UpdateEnabled:                            envOrBool("UPDATE_ENABLED", fc.Update.Enabled),
+		UpdateChannel:                            envOr("UPDATE_CHANNEL", fc.Update.Channel, def.Update.Channel),
+		UpdateCheckIntervalSeconds:               envOrInt("UPDATE_CHECK_INTERVAL_SECONDS", fc.Update.CheckIntervalSeconds, def.Update.CheckIntervalSeconds),
+		UpdateSource:                             envOr("UPDATE_SOURCE", fc.Update.Source, def.Update.Source),
+		UpdateProxyBaseURL:                       envOr("UPDATE_PROXY_BASE_URL", fc.Update.ProxyBaseURL, def.Update.ProxyBaseURL),
+		UpdateRepo:                               envOr("UPDATE_REPO", fc.Update.Repo, def.Update.Repo),
+		UpdateDownloadDir:                        envOrPath("UPDATE_DOWNLOAD_DIR", fc.Update.DownloadDir, def.Update.DownloadDir, sourceDir),
+		BootstrapCompleted:                       envOrBool("BOOTSTRAP_COMPLETED", fc.Bootstrap.Completed),
+		ManagedDockerHost:                        envOr("MANAGED_DOCKER_HOST", fc.Managed.DockerHost, def.Managed.DockerHost),
+		ManagedNetwork:                           envOr("MANAGED_NETWORK", fc.Managed.Network, def.Managed.Network),
+		ManagedDataDir:                           envOrPath("MANAGED_DATA_DIR", fc.Managed.DataDir, def.Managed.DataDir, sourceDir),
+		ManagedRegistryMirror:                    envOr("MANAGED_REGISTRY_MIRROR", fc.Managed.RegistryMirror, def.Managed.RegistryMirror),
+		ManagedComposeSync:                       envOrBool("MANAGED_COMPOSE_SYNC", fc.Managed.ComposeSync),
+		ManagedPostgresEnabled:                   envOrBool("MANAGED_POSTGRES_ENABLED", fc.Managed.Postgres.Enabled),
+		ManagedPostgresImage:                     envOr("MANAGED_POSTGRES_IMAGE", fc.Managed.Postgres.Image, def.Managed.Postgres.Image),
+		ManagedPostgresPort:                      envOrInt("MANAGED_POSTGRES_PORT", fc.Managed.Postgres.Port, def.Managed.Postgres.Port),
+		ManagedPostgresDataDir:                   envOrPath("MANAGED_POSTGRES_DATA_DIR", fc.Managed.Postgres.DataDir, def.Managed.Postgres.DataDir, sourceDir),
+		ManagedPostgresMemoryLimitMB:             envOrInt("MANAGED_POSTGRES_MEMORY_LIMIT_MB", fc.Managed.Postgres.MemoryLimitMB, def.Managed.Postgres.MemoryLimitMB),
+		ManagedRedisEnabled:                      envOrBool("MANAGED_REDIS_ENABLED", fc.Managed.Redis.Enabled),
+		ManagedRedisImage:                        envOr("MANAGED_REDIS_IMAGE", fc.Managed.Redis.Image, def.Managed.Redis.Image),
+		ManagedRedisPort:                         envOrInt("MANAGED_REDIS_PORT", fc.Managed.Redis.Port, def.Managed.Redis.Port),
+		ManagedRedisDataDir:                      envOrPath("MANAGED_REDIS_DATA_DIR", fc.Managed.Redis.DataDir, def.Managed.Redis.DataDir, sourceDir),
+		ManagedRedisMemoryLimitMB:                envOrInt("MANAGED_REDIS_MEMORY_LIMIT_MB", fc.Managed.Redis.MemoryLimitMB, def.Managed.Redis.MemoryLimitMB),
+		ManagedBackupEnabled:                     envOrBool("MANAGED_BACKUP_ENABLED", fc.Managed.Backup.Enabled),
+		ManagedBackupDir:                         envOrPath("MANAGED_BACKUP_DIR", fc.Managed.Backup.Dir, def.Managed.Backup.Dir, sourceDir),
+		ManagedBackupSchedule:                    envOr("MANAGED_BACKUP_SCHEDULE", fc.Managed.Backup.Schedule, def.Managed.Backup.Schedule),
+		ManagedBackupRetentionCount:              envOrInt("MANAGED_BACKUP_RETENTION_COUNT", fc.Managed.Backup.RetentionCount, def.Managed.Backup.RetentionCount),
+		AgentRuntimeEnabled:                      envOrBool("AGENT_RUNTIME_ENABLED", fc.AgentRuntime.Enabled),
+		AgentRuntimeSandboxdEndpoint:             envOr("AGENT_RUNTIME_SANDBOXD_ENDPOINT", fc.AgentRuntime.SandboxdEndpoint, def.AgentRuntime.SandboxdEndpoint),
+		AgentRuntimeSandboxdAuthToken:            envOr("AGENT_RUNTIME_SANDBOXD_AUTH_TOKEN", fc.AgentRuntime.SandboxdAuthToken, def.AgentRuntime.SandboxdAuthToken),
+		AgentRuntimeSandboxdTLSCAFile:            envOrPath("AGENT_RUNTIME_SANDBOXD_TLS_CA_FILE", fc.AgentRuntime.SandboxdTLSCAFile, def.AgentRuntime.SandboxdTLSCAFile, sourceDir),
+		AgentRuntimeSandboxdTLSCertFile:          envOrPath("AGENT_RUNTIME_SANDBOXD_TLS_CERT_FILE", fc.AgentRuntime.SandboxdTLSCertFile, def.AgentRuntime.SandboxdTLSCertFile, sourceDir),
+		AgentRuntimeSandboxdTLSKeyFile:           envOrPath("AGENT_RUNTIME_SANDBOXD_TLS_KEY_FILE", fc.AgentRuntime.SandboxdTLSKeyFile, def.AgentRuntime.SandboxdTLSKeyFile, sourceDir),
+		AgentRuntimeMaxSteps:                     envOrInt("AGENT_RUNTIME_MAX_STEPS", fc.AgentRuntime.MaxSteps, def.AgentRuntime.MaxSteps),
+		AgentRuntimeDefaultCommandTimeoutSeconds: envOrInt("AGENT_RUNTIME_COMMAND_TIMEOUT_SECONDS", fc.AgentRuntime.DefaultCommandTimeoutSeconds, def.AgentRuntime.DefaultCommandTimeoutSeconds),
+		AgentRuntimeHITLTimeoutSeconds:           envOrInt("AGENT_RUNTIME_HITL_TIMEOUT_SECONDS", fc.AgentRuntime.HITLTimeoutSeconds, def.AgentRuntime.HITLTimeoutSeconds),
 
 		// 动态配置默认值（会被 DB 覆盖）
 		TokenTTLHours:                     24,
@@ -825,6 +842,9 @@ func (c Config) Validate() error {
 	if err := c.validateStorage(); err != nil {
 		return err
 	}
+	if err := c.validateAgentRuntime(); err != nil {
+		return err
+	}
 	env := normalizeEnv(c.Env)
 	if env != "dev" && env != "prod" {
 		if env == "" {
@@ -928,6 +948,34 @@ func (c Config) validateStorage() error {
 	default:
 		return fmt.Errorf("invalid storage config: unsupported STORAGE_BACKEND %q", c.StorageBackend)
 	}
+}
+
+func (c Config) validateAgentRuntime() error {
+	endpoint := strings.TrimSpace(c.AgentRuntimeSandboxdEndpoint)
+	if endpoint != "" {
+		parsed, err := url.Parse(endpoint)
+		if err != nil || parsed == nil {
+			return fmt.Errorf("invalid agent_runtime config: invalid AGENT_RUNTIME_SANDBOXD_ENDPOINT %q", c.AgentRuntimeSandboxdEndpoint)
+		}
+		switch strings.ToLower(strings.TrimSpace(parsed.Scheme)) {
+		case "unix":
+			if strings.TrimSpace(parsed.Path) == "" && strings.TrimSpace(parsed.Host) == "" {
+				return errors.New("invalid agent_runtime config: unix AGENT_RUNTIME_SANDBOXD_ENDPOINT requires a socket path")
+			}
+		case "http", "https":
+			if strings.TrimSpace(parsed.Host) == "" {
+				return errors.New("invalid agent_runtime config: http(s) AGENT_RUNTIME_SANDBOXD_ENDPOINT requires a host")
+			}
+		default:
+			return fmt.Errorf("invalid agent_runtime config: unsupported AGENT_RUNTIME_SANDBOXD_ENDPOINT scheme %q (expected unix, http, or https)", parsed.Scheme)
+		}
+	}
+	hasCert := strings.TrimSpace(c.AgentRuntimeSandboxdTLSCertFile) != ""
+	hasKey := strings.TrimSpace(c.AgentRuntimeSandboxdTLSKeyFile) != ""
+	if hasCert != hasKey {
+		return errors.New("invalid agent_runtime config: sandboxd_tls_cert_file and sandboxd_tls_key_file must both be set for mTLS")
+	}
+	return nil
 }
 
 func validateHTTPIntegrationURL(raw string, label string) error {
