@@ -1,0 +1,91 @@
+# FireCortex sandboxd read-only base image
+# Pre-baked with Python data science stack, Node.js, GCC/G++, Pandoc, and common CLI tools
+# so ephemeral user sandboxes start fast with --network=none and a read-only rootfs.
+
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HOME=/workspace \
+    TMPDIR=/tmp
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    bash \
+    coreutils \
+    findutils \
+    grep \
+    sed \
+    gawk \
+    diffutils \
+    patch \
+    file \
+    tree \
+    less \
+    jq \
+    ripgrep \
+    fd-find \
+    zip \
+    unzip \
+    tar \
+    gzip \
+    bzip2 \
+    xz-utils \
+    git \
+    sqlite3 \
+    bc \
+    graphviz \
+    poppler-utils \
+    pandoc \
+    build-essential \
+    gcc \
+    g++ \
+    make \
+    cmake \
+    pkg-config \
+    python3 \
+    python3-pip \
+    python3-venv \
+    python3-dev \
+    nodejs \
+    npm \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install high-frequency Python scientific/data-analysis & document packages into the read-only image
+RUN pip3 install --break-system-packages --no-cache-dir \
+    numpy \
+    pandas \
+    scipy \
+    matplotlib \
+    seaborn \
+    scikit-learn \
+    sympy \
+    openpyxl \
+    xlrd \
+    pillow \
+    pypdf \
+    python-docx \
+    beautifulsoup4 \
+    lxml \
+    tabulate \
+    pyyaml
+
+# Create fixed unprivileged sandbox user (UID/GID 1000:1000) matching sandboxd defaults
+RUN groupadd --gid 1000 sandbox \
+    && useradd --uid 1000 --gid 1000 --home-dir /workspace --shell /bin/bash --no-create-home sandbox \
+    && mkdir -p /workspace /tmp /run/sandboxd \
+    && chown 1000:1000 /workspace \
+    && chmod 0750 /workspace \
+    && chmod 1777 /tmp
+
+# Pre-warm matplotlib font cache under a read-only friendly location or rely on TMPDIR=/tmp
+ENV MPLCONFIGDIR=/tmp/matplotlib
+
+WORKDIR /workspace
+USER 1000:1000
+
+CMD ["/bin/sleep", "infinity"]
