@@ -151,6 +151,39 @@ definitions:
     required:
     - fileIDs
     type: object
+  AdminAgentRuntimeStatsResponse:
+    properties:
+      activeRuns:
+        type: integer
+      configured:
+        type: boolean
+      enabled:
+        type: boolean
+      endpointConfigured:
+        type: boolean
+      error:
+        type: string
+      healthy:
+        type: boolean
+      sandbox:
+        $ref: '#/definitions/SandboxStatsResponse'
+    required:
+    - activeRuns
+    - configured
+    - enabled
+    - endpointConfigured
+    - healthy
+    type: object
+  AdminAgentRuntimeStatsResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AdminAgentRuntimeStatsResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
   AdminAnnouncementListResponseDoc:
     properties:
       data:
@@ -448,6 +481,257 @@ definitions:
     - twoFactorRequired
     - updatedAt
     - username
+    type: object
+  AgentApprovalPageData:
+    properties:
+      results:
+        items:
+          $ref: '#/definitions/AgentApprovalResponse'
+        type: array
+      total:
+        type: integer
+    required:
+    - results
+    - total
+    type: object
+  AgentApprovalPageResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentApprovalPageData'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentApprovalResponse:
+    properties:
+      approvalId:
+        type: string
+      arguments:
+        type: object
+      conversationId:
+        type: integer
+      createdAt:
+        type: string
+      decidedAt:
+        type: string
+      decidedBy:
+        type: integer
+      decisionNote:
+        type: string
+      expiresAt:
+        type: string
+      riskLevel:
+        enum:
+        - low
+        - medium
+        - high
+        type: string
+      runId:
+        type: string
+      status:
+        enum:
+        - pending
+        - approved
+        - rejected
+        - expired
+        type: string
+      summary:
+        type: string
+      toolName:
+        type: string
+      toolSource:
+        enum:
+        - workspace
+        - sandbox
+        - mcp
+        type: string
+      userId:
+        type: integer
+    required:
+    - approvalId
+    - arguments
+    - conversationId
+    - createdAt
+    - riskLevel
+    - runId
+    - status
+    - summary
+    - toolName
+    - toolSource
+    - userId
+    type: object
+  AgentApprovalResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentApprovalResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentReleaseSandboxResponse:
+    properties:
+      released:
+        type: boolean
+    required:
+    - released
+    type: object
+  AgentReleaseSandboxResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentReleaseSandboxResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentRunDetailResponse:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/AgentTrajectoryEventResponse'
+        type: array
+      pendingApprovals:
+        items:
+          $ref: '#/definitions/AgentApprovalResponse'
+        type: array
+      run:
+        $ref: '#/definitions/AgentRunResponse'
+    required:
+    - events
+    - pendingApprovals
+    - run
+    type: object
+  AgentRunDetailResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentRunDetailResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentRunPageData:
+    properties:
+      results:
+        items:
+          $ref: '#/definitions/AgentRunResponse'
+        type: array
+      total:
+        type: integer
+    required:
+    - results
+    - total
+    type: object
+  AgentRunPageResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentRunPageData'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentRunResponse:
+    properties:
+      completedAt:
+        type: string
+      conversationId:
+        type: integer
+      createdAt:
+        type: string
+      errorMessage:
+        type: string
+      finalOutput:
+        type: string
+      maxSteps:
+        type: integer
+      modelName:
+        type: string
+      prompt:
+        type: string
+      runId:
+        type: string
+      startedAt:
+        type: string
+      status:
+        enum:
+        - running
+        - waiting_approval
+        - completed
+        - failed
+        - canceled
+        type: string
+      stepCount:
+        type: integer
+      updatedAt:
+        type: string
+      userId:
+        type: integer
+    required:
+    - conversationId
+    - createdAt
+    - finalOutput
+    - maxSteps
+    - modelName
+    - prompt
+    - runId
+    - startedAt
+    - status
+    - stepCount
+    - updatedAt
+    - userId
+    type: object
+  AgentRunResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/AgentRunResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  AgentTrajectoryEventResponse:
+    properties:
+      createdAt:
+        type: string
+      eventType:
+        enum:
+        - plan
+        - thought
+        - tool_call
+        - tool_output
+        - terminal_chunk
+        - artifact_changed
+        - approval_required
+        - approval_resolved
+        - message_delta
+        - completed
+        - failed
+        - canceled
+        type: string
+      id:
+        type: integer
+      payload:
+        type: object
+      runId:
+        type: string
+      seq:
+        type: integer
+    required:
+    - createdAt
+    - eventType
+    - id
+    - payload
+    - runId
+    - seq
     type: object
   AnnouncementCloseDataResponse:
     properties:
@@ -1619,6 +1903,10 @@ definitions:
       accountSecurity:
         description: AccountSecurity 密码、邮箱、两步验证、会话、注销账号。
         type: boolean
+      agentWorkspace:
+        description: AgentWorkspace 云端持久化工作区与按需 Shell 沙箱（仅在启用 agent_runtime 且配置 sandboxd_endpoint
+          时为真）。
+        type: boolean
       announcements:
         description: Announcements 系统公告。
         type: boolean
@@ -1648,6 +1936,7 @@ definitions:
         type: boolean
     required:
     - accountSecurity
+    - agentWorkspace
     - announcements
     - billingGating
     - contentModeration
@@ -3377,8 +3666,23 @@ definitions:
         type: string
       name:
         type: string
+      requestTimeoutMS:
+        maximum: 600000
+        minimum: 0
+        type: integer
       status:
         type: string
+      userAssertionAudience:
+        type: string
+      userAssertionMode:
+        enum:
+        - none
+        - signed_jwt
+        type: string
+      userAssertionProviderSlugs:
+        items:
+          type: string
+        type: array
     required:
     - baseURL
     - name
@@ -3628,6 +3932,16 @@ definitions:
     required:
     - data
     - errorMsg
+    type: object
+  DecideAgentApprovalRequest:
+    properties:
+      approved:
+        type: boolean
+      note:
+        type: string
+    required:
+    - approved
+    - note
     type: object
   DeleteAccountRequest:
     properties:
@@ -5603,6 +5917,34 @@ definitions:
     required:
     - data
     - errorMsg
+    type: object
+  JWKResponse:
+    properties:
+      alg:
+        type: string
+      crv:
+        type: string
+      kid:
+        type: string
+      kty:
+        type: string
+      use:
+        type: string
+      x:
+        type: string
+    required:
+    - crv
+    - kty
+    - x
+    type: object
+  JWKSResponse:
+    properties:
+      keys:
+        items:
+          $ref: '#/definitions/JWKResponse'
+        type: array
+    required:
+    - keys
     type: object
   JobEventResponse:
     properties:
@@ -10548,6 +10890,80 @@ definitions:
     - upstreamModelName
     - userID
     type: object
+  SandboxStatsCountersResponse:
+    properties:
+      coldStarts:
+        type: integer
+      lruEvictions:
+        type: integer
+      oomKills:
+        type: integer
+      quotaRejections:
+        type: integer
+      sessionReuses:
+        type: integer
+      symlinkRejections:
+        type: integer
+      timeouts:
+        type: integer
+      totalExecs:
+        type: integer
+      warmHits:
+        type: integer
+    required:
+    - coldStarts
+    - lruEvictions
+    - oomKills
+    - quotaRejections
+    - sessionReuses
+    - symlinkRejections
+    - timeouts
+    - totalExecs
+    - warmHits
+    type: object
+  SandboxStatsResponse:
+    properties:
+      activeSandboxes:
+        type: integer
+      counters:
+        $ref: '#/definitions/SandboxStatsCountersResponse'
+      diskTotalBytes:
+        type: integer
+      diskUsedBytes:
+        type: integer
+      idleSandboxes:
+        type: integer
+      maxQueueDepth:
+        type: integer
+      maxSandboxes:
+        type: integer
+      memoryTotalBytes:
+        type: integer
+      memoryUsedBytes:
+        type: integer
+      queueDepth:
+        type: integer
+      runtime:
+        type: string
+      warmPoolCount:
+        type: integer
+      warmPoolTarget:
+        type: integer
+    required:
+    - activeSandboxes
+    - counters
+    - diskTotalBytes
+    - diskUsedBytes
+    - idleSandboxes
+    - maxQueueDepth
+    - maxSandboxes
+    - memoryTotalBytes
+    - memoryUsedBytes
+    - queueDepth
+    - runtime
+    - warmPoolCount
+    - warmPoolTarget
+    type: object
   SecurityVerificationStartRequest:
     properties:
       verificationMethod:
@@ -10720,6 +11136,8 @@ definitions:
         x-omitempty: false
       name:
         type: string
+      requestTimeoutMS:
+        type: integer
       requiresToolMetadataSyncConfirmation:
         type: boolean
       sortOrder:
@@ -10730,6 +11148,17 @@ definitions:
         type: integer
       updatedAt:
         type: string
+      userAssertionAudience:
+        type: string
+      userAssertionMode:
+        enum:
+        - none
+        - signed_jwt
+        type: string
+      userAssertionProviderSlugs:
+        items:
+          type: string
+        type: array
     required:
     - activeToolCount
     - baseURL
@@ -10739,11 +11168,15 @@ definitions:
     - lastError
     - lastSyncedAt
     - name
+    - requestTimeoutMS
     - requiresToolMetadataSyncConfirmation
     - sortOrder
     - status
     - toolCount
     - updatedAt
+    - userAssertionAudience
+    - userAssertionMode
+    - userAssertionProviderSlugs
     type: object
   ServerToolOrderListResponse:
     properties:
@@ -11133,6 +11566,35 @@ definitions:
     - title
     - trigger
     - updatedAt
+    type: object
+  StartAgentRunRequest:
+    properties:
+      conversationId:
+        type: integer
+      conversationPublicId:
+        type: string
+      maxSteps:
+        type: integer
+      model:
+        type: string
+      prompt:
+        type: string
+      requireApprovalTools:
+        items:
+          type: string
+        type: array
+      toolIds:
+        items:
+          type: integer
+        type: array
+    required:
+    - conversationId
+    - conversationPublicId
+    - maxSteps
+    - model
+    - prompt
+    - requireApprovalTools
+    - toolIds
     type: object
   StorageQuotaResponse:
     properties:
@@ -11568,6 +12030,8 @@ definitions:
         type: string
       priceNanousd:
         type: integer
+      requiresApproval:
+        type: boolean
       serverID:
         type: integer
       serverName:
@@ -11590,6 +12054,7 @@ definitions:
     - inputSchemaJSON
     - name
     - priceNanousd
+    - requiresApproval
     - serverID
     - serverName
     - sortOrder
@@ -12273,6 +12738,8 @@ definitions:
         description: PriceNanousd 单次调用价格（nano USD），0 表示不单独计费。
         minimum: 0
         type: integer
+      requiresApproval:
+        type: boolean
       status:
         type: string
     type: object
@@ -13872,6 +14339,237 @@ definitions:
     - data
     - errorMsg
     type: object
+  WorkspaceDeleteEntryResponse:
+    properties:
+      deleted:
+        type: boolean
+    required:
+    - deleted
+    type: object
+  WorkspaceDeleteEntryResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceDeleteEntryResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceEntryResponse:
+    properties:
+      isDir:
+        type: boolean
+      mimeType:
+        type: string
+      modTime:
+        type: string
+      name:
+        type: string
+      path:
+        type: string
+      size:
+        type: integer
+    required:
+    - isDir
+    - mimeType
+    - modTime
+    - name
+    - path
+    - size
+    type: object
+  WorkspaceListEntriesResponse:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/WorkspaceEntryResponse'
+        type: array
+      path:
+        type: string
+    required:
+    - entries
+    - path
+    type: object
+  WorkspaceListEntriesResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceListEntriesResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceMoveEntryRequest:
+    properties:
+      dst:
+        type: string
+      src:
+        type: string
+    required:
+    - dst
+    - src
+    type: object
+  WorkspaceMoveEntryResponse:
+    properties:
+      dst:
+        type: string
+      src:
+        type: string
+    required:
+    - dst
+    - src
+    type: object
+  WorkspaceMoveEntryResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceMoveEntryResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceQuotaResponse:
+    properties:
+      maxBytes:
+        type: integer
+      maxInodes:
+        type: integer
+      usedBytes:
+        type: integer
+      usedInodes:
+        type: integer
+    required:
+    - maxBytes
+    - maxInodes
+    - usedBytes
+    - usedInodes
+    type: object
+  WorkspaceQuotaResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceQuotaResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceReadFileResponse:
+    properties:
+      content:
+        type: string
+      contentBase64:
+        type: string
+      isBinary:
+        type: boolean
+      mimeType:
+        type: string
+      modTime:
+        type: string
+      offset:
+        type: integer
+      path:
+        type: string
+      size:
+        type: integer
+      truncated:
+        type: boolean
+    required:
+    - contentBase64
+    - isBinary
+    - mimeType
+    - modTime
+    - offset
+    - path
+    - size
+    - truncated
+    type: object
+  WorkspaceReadFileResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceReadFileResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceSearchMatchResponse:
+    properties:
+      line:
+        type: integer
+      path:
+        type: string
+      snippet:
+        type: string
+    required:
+    - line
+    - path
+    - snippet
+    type: object
+  WorkspaceSearchResponse:
+    properties:
+      matches:
+        items:
+          $ref: '#/definitions/WorkspaceSearchMatchResponse'
+        type: array
+      truncated:
+        type: boolean
+    required:
+    - matches
+    - truncated
+    type: object
+  WorkspaceSearchResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceSearchResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
+  WorkspaceWriteFileRequest:
+    properties:
+      content:
+        type: string
+      contentBase64:
+        type: string
+      createDirs:
+        type: boolean
+      path:
+        type: string
+    required:
+    - content
+    - contentBase64
+    - createDirs
+    - path
+    type: object
+  WorkspaceWriteFileResponse:
+    properties:
+      modTime:
+        type: string
+      path:
+        type: string
+      size:
+        type: integer
+    required:
+    - modTime
+    - path
+    - size
+    type: object
+  WorkspaceWriteFileResponseDoc:
+    properties:
+      data:
+        $ref: '#/definitions/WorkspaceWriteFileResponse'
+      errorMsg:
+        type: string
+    required:
+    - data
+    - errorMsg
+    type: object
   WriteKnowledgeBaseRequest:
     properties:
       description:
@@ -13980,6 +14678,39 @@ info:
   title: FireCortex API
   version: "0.5.0"
 paths:
+  /.well-known/mcp-jwks.json:
+    get:
+      description: 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置
+        Ed25519 私钥时返回空 keys 数组
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JWKSResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/McpErrorDoc'
+      summary: 获取 MCP 用户身份断言公钥集合 (JWKS)
+      tags:
+      - mcp
+  /admin/agent-runtime/stats:
+    get:
+      description: 管理员随时可查询（即使未启用也返回配置状态），用于运维监控面板展示
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AdminAgentRuntimeStatsResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 查询 Agent Runtime 与 sandboxd 集群容量与健康水位
+      tags:
+      - admin/agent-runtime
   /admin/announcements:
     get:
       consumes:
@@ -20337,6 +21068,212 @@ paths:
       summary: 管理员导入 OpenWebUI 用户
       tags:
       - admin
+  /agent/approvals:
+    get:
+      parameters:
+      - description: 按审批状态筛选(pending/approved/rejected/expired)
+        in: query
+        name: status
+        type: string
+      - description: 按会话 ID 或公开 ID 筛选
+        in: query
+        name: conversationId
+        type: string
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 20）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentApprovalPageResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 查询当前用户的 HITL 审批列表
+      tags:
+      - agent
+  /agent/approvals/{approvalId}/decision:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 审批请求 ID
+        in: path
+        name: approvalId
+        required: true
+        type: string
+      - description: 审批决策
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/DecideAgentApprovalRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentApprovalResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 提交高风险工具人工审批决策（批准或拒绝）
+      tags:
+      - agent
+  /agent/runs:
+    get:
+      parameters:
+      - description: 按会话 ID 或公开 ID 筛选
+        in: query
+        name: conversationId
+        type: string
+      - description: 按运行状态筛选(running/waiting_approval/completed/failed/canceled)
+        in: query
+        name: status
+        type: string
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数（默认 20）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentRunPageResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 分页查询 Agent 运行列表
+      tags:
+      - agent
+    post:
+      consumes:
+      - application/json
+      description: 创建并异步启动独立于单次 HTTP 请求的多步 Agent 任务，客户端可通过 stream 接口按 last_event_id
+        实时订阅与断线续传
+      parameters:
+      - description: Agent 运行请求
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartAgentRunRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentRunResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 发起后台 Agent 运行
+      tags:
+      - agent
+  /agent/runs/{runId}:
+    get:
+      parameters:
+      - description: Agent 运行 ID
+        in: path
+        name: runId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentRunDetailResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 查询单次 Agent 运行详情、轨迹与待审批列表
+      tags:
+      - agent
+  /agent/runs/{runId}/cancel:
+    post:
+      description: 立即取消后台运行上下文并中断正在执行的沙箱命令
+      parameters:
+      - description: Agent 运行 ID
+        in: path
+        name: runId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentRunResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 取消正在执行的 Agent 运行
+      tags:
+      - agent
+  /agent/runs/{runId}/release-sandbox:
+    post:
+      description: 回收沙箱计算资源，用户持久化云盘工作区文件保持不变
+      parameters:
+      - description: Agent 运行 ID
+        in: path
+        name: runId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AgentReleaseSandboxResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 主动释放运行关联的按需沙箱
+      tags:
+      - agent
+  /agent/runs/{runId}/stream:
+    get:
+      description: 以 text/event-stream 推送 Append-Only Trajectory 事件；支持 last_event_id
+        查询参数或 Last-Event-ID 请求头从上次断开处无损续流
+      parameters:
+      - description: Agent 运行 ID
+        in: path
+        name: runId
+        required: true
+        type: string
+      - description: 已接收的最后事件序号（优先于 Last-Event-ID 请求头）
+        in: query
+        name: last_event_id
+        type: integer
+      - description: 标准 SSE 断点续传事件序号
+        in: header
+        name: Last-Event-ID
+        type: string
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: SSE event stream
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: 订阅 Agent 轨迹事件流（SSE 断点续传）
+      tags:
+      - agent
   /announcements:
     get:
       consumes:
@@ -23871,6 +24808,24 @@ paths:
       summary: 读取模型展示图标
       tags:
       - llm
+  /mcp/jwks.json:
+    get:
+      description: 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置
+        Ed25519 私钥时返回空 keys 数组
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/JWKSResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/McpErrorDoc'
+      summary: 获取 MCP 用户身份断言公钥集合 (JWKS)
+      tags:
+      - mcp
   /mcp/tools:
     get:
       description: 获取当前聊天侧可选择的 MCP 工具
@@ -26229,6 +27184,207 @@ paths:
       summary: 获取用户头像
       tags:
       - user
+  /workspace/entries:
+    get:
+      description: 按当前登录用户隔离列出云盘工作区目录树（零沙箱开销）
+      parameters:
+      - description: 相对目录路径（默认根目录）
+        in: query
+        name: path
+        type: string
+      - description: 遍历深度（默认 1，最大 10）
+        in: query
+        name: depth
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceListEntriesResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 列出工作区目录条目
+      tags:
+      - workspace
+  /workspace/entry:
+    delete:
+      parameters:
+      - description: 待删除的工作区路径
+        in: query
+        name: path
+        required: true
+        type: string
+      - description: 是否递归删除非空目录
+        in: query
+        name: recursive
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceDeleteEntryResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 删除工作区文件或目录
+      tags:
+      - workspace
+  /workspace/file:
+    get:
+      description: 读取文件内容（JSON 含文本/base64），或携带 download=1 直接流式下载原始二进制文件
+      parameters:
+      - description: 工作区文件相对路径
+        in: query
+        name: path
+        required: true
+        type: string
+      - description: 起始字节偏移量
+        in: query
+        name: offset
+        type: integer
+      - description: 最大读取字节数
+        in: query
+        name: limit
+        type: integer
+      - description: 设为 1 或 true 时直接返回原始文件下载响应
+        in: query
+        name: download
+        type: integer
+      produces:
+      - application/json
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceReadFileResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 读取或下载工作区文件
+      tags:
+      - workspace
+    put:
+      consumes:
+      - application/json
+      description: 通过 JSON 写入 UTF-8 文本（content）或二进制 base64（contentBase64）到用户工作区
+      parameters:
+      - description: 写入参数
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/WorkspaceWriteFileRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceWriteFileResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 写入工作区文件
+      tags:
+      - workspace
+  /workspace/move:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: 源路径与目标路径
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/WorkspaceMoveEntryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceMoveEntryResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 移动或重命名工作区文件或目录
+      tags:
+      - workspace
+  /workspace/quota:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceQuotaResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 查询当前用户工作区配额
+      tags:
+      - workspace
+  /workspace/search:
+    get:
+      parameters:
+      - description: 搜索关键词
+        in: query
+        name: query
+        required: true
+        type: string
+      - description: 文件名通配符（如 *.py）
+        in: query
+        name: glob
+        type: string
+      - description: 最大命中条数（默认 50，最大 500）
+        in: query
+        name: maxResults
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceSearchResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 在工作区中全文搜索文件
+      tags:
+      - workspace
+  /workspace/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 使用 multipart/form-data 上传单个文件到目标工作区路径
+      parameters:
+      - description: 上传的文件
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: 目标文件或目录路径（默认根目录 + 原文件名）
+        in: formData
+        name: path
+        type: string
+      - description: 是否自动创建父目录（默认 true）
+        in: formData
+        name: createDirs
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkspaceWriteFileResponseDoc'
+      security:
+      - BearerAuth: []
+      summary: 上传文件到工作区
+      tags:
+      - workspace
 securityDefinitions:
   BearerAuth:
     in: header

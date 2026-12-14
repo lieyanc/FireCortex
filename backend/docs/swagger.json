@@ -8,6 +8,57 @@
     },
     "basePath": "/api/v1",
     "paths": {
+        "/.well-known/mcp-jwks.json": {
+            "get": {
+                "description": "返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置 Ed25519 私钥时返回空 keys 数组",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "获取 MCP 用户身份断言公钥集合 (JWKS)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JWKSResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/McpErrorDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/agent-runtime/stats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "管理员随时可查询（即使未启用也返回配置状态），用于运维监控面板展示",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin/agent-runtime"
+                ],
+                "summary": "查询 Agent Runtime 与 sandboxd 集群容量与健康水位",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminAgentRuntimeStatsResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/announcements": {
             "get": {
                 "security": [
@@ -10044,6 +10095,335 @@
                 }
             }
         },
+        "/agent/approvals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "查询当前用户的 HITL 审批列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "按审批状态筛选(pending/approved/rejected/expired)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "按会话 ID 或公开 ID 筛选",
+                        "name": "conversationId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码（默认 1）",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数（默认 20）",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentApprovalPageResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/approvals/{approvalId}/decision": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "提交高风险工具人工审批决策（批准或拒绝）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "审批请求 ID",
+                        "name": "approvalId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "审批决策",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/DecideAgentApprovalRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentApprovalResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/runs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "分页查询 Agent 运行列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "按会话 ID 或公开 ID 筛选",
+                        "name": "conversationId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "按运行状态筛选(running/waiting_approval/completed/failed/canceled)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码（默认 1）",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数（默认 20）",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentRunPageResponseDoc"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "创建并异步启动独立于单次 HTTP 请求的多步 Agent 任务，客户端可通过 stream 接口按 last_event_id 实时订阅与断线续传",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "发起后台 Agent 运行",
+                "parameters": [
+                    {
+                        "description": "Agent 运行请求",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/StartAgentRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentRunResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/runs/{runId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "查询单次 Agent 运行详情、轨迹与待审批列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent 运行 ID",
+                        "name": "runId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentRunDetailResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/runs/{runId}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "立即取消后台运行上下文并中断正在执行的沙箱命令",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "取消正在执行的 Agent 运行",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent 运行 ID",
+                        "name": "runId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentRunResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/runs/{runId}/release-sandbox": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "回收沙箱计算资源，用户持久化云盘工作区文件保持不变",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "主动释放运行关联的按需沙箱",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent 运行 ID",
+                        "name": "runId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentReleaseSandboxResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/runs/{runId}/stream": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "以 text/event-stream 推送 Append-Only Trajectory 事件；支持 last_event_id 查询参数或 Last-Event-ID 请求头从上次断开处无损续流",
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "订阅 Agent 轨迹事件流（SSE 断点续传）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent 运行 ID",
+                        "name": "runId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "已接收的最后事件序号（优先于 Last-Event-ID 请求头）",
+                        "name": "last_event_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "标准 SSE 断点续传事件序号",
+                        "name": "Last-Event-ID",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "SSE event stream",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/announcements": {
             "get": {
                 "security": [
@@ -15574,6 +15954,32 @@
                 }
             }
         },
+        "/mcp/jwks.json": {
+            "get": {
+                "description": "返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置 Ed25519 私钥时返回空 keys 数组",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "mcp"
+                ],
+                "summary": "获取 MCP 用户身份断言公钥集合 (JWKS)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/JWKSResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/McpErrorDoc"
+                        }
+                    }
+                }
+            }
+        },
         "/mcp/tools": {
             "get": {
                 "security": [
@@ -19291,6 +19697,330 @@
                     }
                 }
             }
+        },
+        "/workspace/entries": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按当前登录用户隔离列出云盘工作区目录树（零沙箱开销）",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "列出工作区目录条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "相对目录路径（默认根目录）",
+                        "name": "path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "遍历深度（默认 1，最大 10）",
+                        "name": "depth",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceListEntriesResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/entry": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "删除工作区文件或目录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "待删除的工作区路径",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "是否递归删除非空目录",
+                        "name": "recursive",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceDeleteEntryResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/file": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "读取文件内容（JSON 含文本/base64），或携带 download=1 直接流式下载原始二进制文件",
+                "produces": [
+                    "application/json",
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "读取或下载工作区文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "工作区文件相对路径",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "起始字节偏移量",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "最大读取字节数",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "设为 1 或 true 时直接返回原始文件下载响应",
+                        "name": "download",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceReadFileResponseDoc"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "通过 JSON 写入 UTF-8 文本（content）或二进制 base64（contentBase64）到用户工作区",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "写入工作区文件",
+                "parameters": [
+                    {
+                        "description": "写入参数",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceWriteFileRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceWriteFileResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/move": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "移动或重命名工作区文件或目录",
+                "parameters": [
+                    {
+                        "description": "源路径与目标路径",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceMoveEntryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceMoveEntryResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/quota": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "查询当前用户工作区配额",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceQuotaResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "在工作区中全文搜索文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "搜索关键词",
+                        "name": "query",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件名通配符（如 *.py）",
+                        "name": "glob",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "最大命中条数（默认 50，最大 500）",
+                        "name": "maxResults",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceSearchResponseDoc"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/upload": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "使用 multipart/form-data 上传单个文件到目标工作区路径",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "workspace"
+                ],
+                "summary": "上传文件到工作区",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "上传的文件",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "目标文件或目录路径（默认根目录 + 原文件名）",
+                        "name": "path",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "是否自动创建父目录（默认 true）",
+                        "name": "createDirs",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkspaceWriteFileResponseDoc"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -19499,6 +20229,54 @@
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "AdminAgentRuntimeStatsResponse": {
+            "type": "object",
+            "required": [
+                "activeRuns",
+                "configured",
+                "enabled",
+                "endpointConfigured",
+                "healthy"
+            ],
+            "properties": {
+                "activeRuns": {
+                    "type": "integer"
+                },
+                "configured": {
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "endpointConfigured": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "healthy": {
+                    "type": "boolean"
+                },
+                "sandbox": {
+                    "$ref": "#/definitions/SandboxStatsResponse"
+                }
+            }
+        },
+        "AdminAgentRuntimeStatsResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AdminAgentRuntimeStatsResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
                 }
             }
         },
@@ -19908,6 +20686,360 @@
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "AgentApprovalPageData": {
+            "type": "object",
+            "required": [
+                "results",
+                "total"
+            ],
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentApprovalResponse"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "AgentApprovalPageResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentApprovalPageData"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentApprovalResponse": {
+            "type": "object",
+            "required": [
+                "approvalId",
+                "arguments",
+                "conversationId",
+                "createdAt",
+                "riskLevel",
+                "runId",
+                "status",
+                "summary",
+                "toolName",
+                "toolSource",
+                "userId"
+            ],
+            "properties": {
+                "approvalId": {
+                    "type": "string"
+                },
+                "arguments": {
+                    "type": "object"
+                },
+                "conversationId": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "decidedAt": {
+                    "type": "string"
+                },
+                "decidedBy": {
+                    "type": "integer"
+                },
+                "decisionNote": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "riskLevel": {
+                    "type": "string",
+                    "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                    ]
+                },
+                "runId": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "approved",
+                        "rejected",
+                        "expired"
+                    ]
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "toolName": {
+                    "type": "string"
+                },
+                "toolSource": {
+                    "type": "string",
+                    "enum": [
+                        "workspace",
+                        "sandbox",
+                        "mcp"
+                    ]
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "AgentApprovalResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentApprovalResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentReleaseSandboxResponse": {
+            "type": "object",
+            "required": [
+                "released"
+            ],
+            "properties": {
+                "released": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "AgentReleaseSandboxResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentReleaseSandboxResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentRunDetailResponse": {
+            "type": "object",
+            "required": [
+                "events",
+                "pendingApprovals",
+                "run"
+            ],
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentTrajectoryEventResponse"
+                    }
+                },
+                "pendingApprovals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentApprovalResponse"
+                    }
+                },
+                "run": {
+                    "$ref": "#/definitions/AgentRunResponse"
+                }
+            }
+        },
+        "AgentRunDetailResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentRunDetailResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentRunPageData": {
+            "type": "object",
+            "required": [
+                "results",
+                "total"
+            ],
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentRunResponse"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "AgentRunPageResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentRunPageData"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentRunResponse": {
+            "type": "object",
+            "required": [
+                "conversationId",
+                "createdAt",
+                "finalOutput",
+                "maxSteps",
+                "modelName",
+                "prompt",
+                "runId",
+                "startedAt",
+                "status",
+                "stepCount",
+                "updatedAt",
+                "userId"
+            ],
+            "properties": {
+                "completedAt": {
+                    "type": "string"
+                },
+                "conversationId": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "errorMessage": {
+                    "type": "string"
+                },
+                "finalOutput": {
+                    "type": "string"
+                },
+                "maxSteps": {
+                    "type": "integer"
+                },
+                "modelName": {
+                    "type": "string"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "runId": {
+                    "type": "string"
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "running",
+                        "waiting_approval",
+                        "completed",
+                        "failed",
+                        "canceled"
+                    ]
+                },
+                "stepCount": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "AgentRunResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/AgentRunResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentTrajectoryEventResponse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "eventType",
+                "id",
+                "payload",
+                "runId",
+                "seq"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "eventType": {
+                    "type": "string",
+                    "enum": [
+                        "plan",
+                        "thought",
+                        "tool_call",
+                        "tool_output",
+                        "terminal_chunk",
+                        "artifact_changed",
+                        "approval_required",
+                        "approval_resolved",
+                        "message_delta",
+                        "completed",
+                        "failed",
+                        "canceled"
+                    ]
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "payload": {
+                    "type": "object"
+                },
+                "runId": {
+                    "type": "string"
+                },
+                "seq": {
+                    "type": "integer"
                 }
             }
         },
@@ -21558,6 +22690,7 @@
             "type": "object",
             "required": [
                 "accountSecurity",
+                "agentWorkspace",
                 "announcements",
                 "billingGating",
                 "contentModeration",
@@ -21571,6 +22704,10 @@
             "properties": {
                 "accountSecurity": {
                     "description": "AccountSecurity 密码、邮箱、两步验证、会话、注销账号。",
+                    "type": "boolean"
+                },
+                "agentWorkspace": {
+                    "description": "AgentWorkspace 云端持久化工作区与按需 Shell 沙箱（仅在启用 agent_runtime 且配置 sandboxd_endpoint 时为真）。",
                     "type": "boolean"
                 },
                 "announcements": {
@@ -24051,8 +25188,29 @@
                 "name": {
                     "type": "string"
                 },
+                "requestTimeoutMS": {
+                    "type": "integer",
+                    "maximum": 600000,
+                    "minimum": 0
+                },
                 "status": {
                     "type": "string"
+                },
+                "userAssertionAudience": {
+                    "type": "string"
+                },
+                "userAssertionMode": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "signed_jwt"
+                    ]
+                },
+                "userAssertionProviderSlugs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -24399,6 +25557,21 @@
                     "$ref": "#/definitions/DangerSwitchDatabaseResponse"
                 },
                 "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "DecideAgentApprovalRequest": {
+            "type": "object",
+            "required": [
+                "approved",
+                "note"
+            ],
+            "properties": {
+                "approved": {
+                    "type": "boolean"
+                },
+                "note": {
                     "type": "string"
                 }
             }
@@ -27210,6 +28383,48 @@
                 },
                 "errorMsg": {
                     "type": "string"
+                }
+            }
+        },
+        "JWKResponse": {
+            "type": "object",
+            "required": [
+                "crv",
+                "kty",
+                "x"
+            ],
+            "properties": {
+                "alg": {
+                    "type": "string"
+                },
+                "crv": {
+                    "type": "string"
+                },
+                "kid": {
+                    "type": "string"
+                },
+                "kty": {
+                    "type": "string"
+                },
+                "use": {
+                    "type": "string"
+                },
+                "x": {
+                    "type": "string"
+                }
+            }
+        },
+        "JWKSResponse": {
+            "type": "object",
+            "required": [
+                "keys"
+            ],
+            "properties": {
+                "keys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/JWKResponse"
+                    }
                 }
             }
         },
@@ -34164,6 +35379,108 @@
                 }
             }
         },
+        "SandboxStatsCountersResponse": {
+            "type": "object",
+            "required": [
+                "coldStarts",
+                "lruEvictions",
+                "oomKills",
+                "quotaRejections",
+                "sessionReuses",
+                "symlinkRejections",
+                "timeouts",
+                "totalExecs",
+                "warmHits"
+            ],
+            "properties": {
+                "coldStarts": {
+                    "type": "integer"
+                },
+                "lruEvictions": {
+                    "type": "integer"
+                },
+                "oomKills": {
+                    "type": "integer"
+                },
+                "quotaRejections": {
+                    "type": "integer"
+                },
+                "sessionReuses": {
+                    "type": "integer"
+                },
+                "symlinkRejections": {
+                    "type": "integer"
+                },
+                "timeouts": {
+                    "type": "integer"
+                },
+                "totalExecs": {
+                    "type": "integer"
+                },
+                "warmHits": {
+                    "type": "integer"
+                }
+            }
+        },
+        "SandboxStatsResponse": {
+            "type": "object",
+            "required": [
+                "activeSandboxes",
+                "counters",
+                "diskTotalBytes",
+                "diskUsedBytes",
+                "idleSandboxes",
+                "maxQueueDepth",
+                "maxSandboxes",
+                "memoryTotalBytes",
+                "memoryUsedBytes",
+                "queueDepth",
+                "runtime",
+                "warmPoolCount",
+                "warmPoolTarget"
+            ],
+            "properties": {
+                "activeSandboxes": {
+                    "type": "integer"
+                },
+                "counters": {
+                    "$ref": "#/definitions/SandboxStatsCountersResponse"
+                },
+                "diskTotalBytes": {
+                    "type": "integer"
+                },
+                "diskUsedBytes": {
+                    "type": "integer"
+                },
+                "idleSandboxes": {
+                    "type": "integer"
+                },
+                "maxQueueDepth": {
+                    "type": "integer"
+                },
+                "maxSandboxes": {
+                    "type": "integer"
+                },
+                "memoryTotalBytes": {
+                    "type": "integer"
+                },
+                "memoryUsedBytes": {
+                    "type": "integer"
+                },
+                "queueDepth": {
+                    "type": "integer"
+                },
+                "runtime": {
+                    "type": "string"
+                },
+                "warmPoolCount": {
+                    "type": "integer"
+                },
+                "warmPoolTarget": {
+                    "type": "integer"
+                }
+            }
+        },
         "SecurityVerificationStartRequest": {
             "type": "object",
             "properties": {
@@ -34386,11 +35703,15 @@
                 "lastError",
                 "lastSyncedAt",
                 "name",
+                "requestTimeoutMS",
                 "requiresToolMetadataSyncConfirmation",
                 "sortOrder",
                 "status",
                 "toolCount",
-                "updatedAt"
+                "updatedAt",
+                "userAssertionAudience",
+                "userAssertionMode",
+                "userAssertionProviderSlugs"
             ],
             "properties": {
                 "activeToolCount": {
@@ -34419,6 +35740,9 @@
                 "name": {
                     "type": "string"
                 },
+                "requestTimeoutMS": {
+                    "type": "integer"
+                },
                 "requiresToolMetadataSyncConfirmation": {
                     "type": "boolean"
                 },
@@ -34433,6 +35757,22 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                },
+                "userAssertionAudience": {
+                    "type": "string"
+                },
+                "userAssertionMode": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "signed_jwt"
+                    ]
+                },
+                "userAssertionProviderSlugs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -35001,6 +36341,47 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "StartAgentRunRequest": {
+            "type": "object",
+            "required": [
+                "conversationId",
+                "conversationPublicId",
+                "maxSteps",
+                "model",
+                "prompt",
+                "requireApprovalTools",
+                "toolIds"
+            ],
+            "properties": {
+                "conversationId": {
+                    "type": "integer"
+                },
+                "conversationPublicId": {
+                    "type": "string"
+                },
+                "maxSteps": {
+                    "type": "integer"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "requireApprovalTools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "toolIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
@@ -35583,6 +36964,7 @@
                 "inputSchemaJSON",
                 "name",
                 "priceNanousd",
+                "requiresApproval",
                 "serverID",
                 "serverName",
                 "sortOrder",
@@ -35631,6 +37013,9 @@
                 },
                 "priceNanousd": {
                     "type": "integer"
+                },
+                "requiresApproval": {
+                    "type": "boolean"
                 },
                 "serverID": {
                     "type": "integer"
@@ -36613,6 +37998,9 @@
                     "description": "PriceNanousd 单次调用价格（nano USD），0 表示不单独计费。",
                     "type": "integer",
                     "minimum": 0
+                },
+                "requiresApproval": {
+                    "type": "boolean"
                 },
                 "status": {
                     "type": "string"
@@ -38846,6 +40234,345 @@
             "properties": {
                 "data": {
                     "$ref": "#/definitions/VerifyTokenResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceDeleteEntryResponse": {
+            "type": "object",
+            "required": [
+                "deleted"
+            ],
+            "properties": {
+                "deleted": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "WorkspaceDeleteEntryResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceDeleteEntryResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceEntryResponse": {
+            "type": "object",
+            "required": [
+                "isDir",
+                "mimeType",
+                "modTime",
+                "name",
+                "path",
+                "size"
+            ],
+            "properties": {
+                "isDir": {
+                    "type": "boolean"
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "modTime": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "WorkspaceListEntriesResponse": {
+            "type": "object",
+            "required": [
+                "entries",
+                "path"
+            ],
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkspaceEntryResponse"
+                    }
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceListEntriesResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceListEntriesResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceMoveEntryRequest": {
+            "type": "object",
+            "required": [
+                "dst",
+                "src"
+            ],
+            "properties": {
+                "dst": {
+                    "type": "string"
+                },
+                "src": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceMoveEntryResponse": {
+            "type": "object",
+            "required": [
+                "dst",
+                "src"
+            ],
+            "properties": {
+                "dst": {
+                    "type": "string"
+                },
+                "src": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceMoveEntryResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceMoveEntryResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceQuotaResponse": {
+            "type": "object",
+            "required": [
+                "maxBytes",
+                "maxInodes",
+                "usedBytes",
+                "usedInodes"
+            ],
+            "properties": {
+                "maxBytes": {
+                    "type": "integer"
+                },
+                "maxInodes": {
+                    "type": "integer"
+                },
+                "usedBytes": {
+                    "type": "integer"
+                },
+                "usedInodes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "WorkspaceQuotaResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceQuotaResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceReadFileResponse": {
+            "type": "object",
+            "required": [
+                "contentBase64",
+                "isBinary",
+                "mimeType",
+                "modTime",
+                "offset",
+                "path",
+                "size",
+                "truncated"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "contentBase64": {
+                    "type": "string"
+                },
+                "isBinary": {
+                    "type": "boolean"
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "modTime": {
+                    "type": "string"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "WorkspaceReadFileResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceReadFileResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceSearchMatchResponse": {
+            "type": "object",
+            "required": [
+                "line",
+                "path",
+                "snippet"
+            ],
+            "properties": {
+                "line": {
+                    "type": "integer"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "snippet": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceSearchResponse": {
+            "type": "object",
+            "required": [
+                "matches",
+                "truncated"
+            ],
+            "properties": {
+                "matches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkspaceSearchMatchResponse"
+                    }
+                },
+                "truncated": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "WorkspaceSearchResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceSearchResponse"
+                },
+                "errorMsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceWriteFileRequest": {
+            "type": "object",
+            "required": [
+                "content",
+                "contentBase64",
+                "createDirs",
+                "path"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "contentBase64": {
+                    "type": "string"
+                },
+                "createDirs": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "WorkspaceWriteFileResponse": {
+            "type": "object",
+            "required": [
+                "modTime",
+                "path",
+                "size"
+            ],
+            "properties": {
+                "modTime": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "WorkspaceWriteFileResponseDoc": {
+            "type": "object",
+            "required": [
+                "data",
+                "errorMsg"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/WorkspaceWriteFileResponse"
                 },
                 "errorMsg": {
                     "type": "string"

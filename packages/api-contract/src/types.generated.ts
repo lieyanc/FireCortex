@@ -69,6 +69,21 @@ export interface AddKnowledgeBaseFilesRequest {
   fileIDs: string[];
 }
 
+export interface AdminAgentRuntimeStatsResponse {
+  activeRuns: number;
+  configured: boolean;
+  enabled: boolean;
+  endpointConfigured: boolean;
+  error?: string;
+  healthy: boolean;
+  sandbox?: SandboxStatsResponse;
+}
+
+export interface AdminAgentRuntimeStatsResponseDoc {
+  data: AdminAgentRuntimeStatsResponse;
+  errorMsg: string;
+}
+
 export interface AdminAnnouncementListResponseDoc {
   data: {
     results: AnnouncementResponse[];
@@ -182,6 +197,112 @@ export interface AdminUserResponse {
   twoFactorRequired: boolean;
   updatedAt: string;
   username: string;
+}
+
+export interface AgentApprovalPageData {
+  results: AgentApprovalResponse[];
+  total: number;
+}
+
+export interface AgentApprovalPageResponseDoc {
+  data: AgentApprovalPageData;
+  errorMsg: string;
+}
+
+export interface AgentApprovalResponse {
+  approvalId: string;
+  arguments: object;
+  conversationId: number;
+  createdAt: string;
+  decidedAt?: string;
+  decidedBy?: number;
+  decisionNote?: string;
+  expiresAt?: string;
+  riskLevel: "low" | "medium" | "high";
+  runId: string;
+  status: "pending" | "approved" | "rejected" | "expired";
+  summary: string;
+  toolName: string;
+  toolSource: "workspace" | "sandbox" | "mcp";
+  userId: number;
+}
+
+export interface AgentApprovalResponseDoc {
+  data: AgentApprovalResponse;
+  errorMsg: string;
+}
+
+export interface AgentReleaseSandboxResponse {
+  released: boolean;
+}
+
+export interface AgentReleaseSandboxResponseDoc {
+  data: AgentReleaseSandboxResponse;
+  errorMsg: string;
+}
+
+export interface AgentRunDetailResponse {
+  events: AgentTrajectoryEventResponse[];
+  pendingApprovals: AgentApprovalResponse[];
+  run: AgentRunResponse;
+}
+
+export interface AgentRunDetailResponseDoc {
+  data: AgentRunDetailResponse;
+  errorMsg: string;
+}
+
+export interface AgentRunPageData {
+  results: AgentRunResponse[];
+  total: number;
+}
+
+export interface AgentRunPageResponseDoc {
+  data: AgentRunPageData;
+  errorMsg: string;
+}
+
+export interface AgentRunResponse {
+  completedAt?: string;
+  conversationId: number;
+  createdAt: string;
+  errorMessage?: string;
+  finalOutput: string;
+  maxSteps: number;
+  modelName: string;
+  prompt: string;
+  runId: string;
+  startedAt: string;
+  status: "running" | "waiting_approval" | "completed" | "failed" | "canceled";
+  stepCount: number;
+  updatedAt: string;
+  userId: number;
+}
+
+export interface AgentRunResponseDoc {
+  data: AgentRunResponse;
+  errorMsg: string;
+}
+
+export interface AgentTrajectoryEventResponse {
+  createdAt: string;
+  eventType:
+    | "plan"
+    | "thought"
+    | "tool_call"
+    | "tool_output"
+    | "terminal_chunk"
+    | "artifact_changed"
+    | "approval_required"
+    | "approval_resolved"
+    | "message_delta"
+    | "completed"
+    | "failed"
+    | "canceled";
+  id: number;
+  payload: object;
+  runId: string;
+  seq: number;
 }
 
 export interface AnnouncementCloseDataResponse {
@@ -658,6 +779,8 @@ export interface BrandingResponseDoc {
 export interface Capabilities {
   /** AccountSecurity 密码、邮箱、两步验证、会话、注销账号。 */
   accountSecurity: boolean;
+  /** AgentWorkspace 云端持久化工作区与按需 Shell 沙箱（仅在启用 agent_runtime 且配置 sandboxd_endpoint 时为真）。 */
+  agentWorkspace: boolean;
   /** Announcements 系统公告。 */
   announcements: boolean;
   /** BillingGating 计费规则可以拒绝请求：套餐、余额、兑换码、支付。 */
@@ -1449,7 +1572,15 @@ export interface CreateServerRequest {
   baseURL: string;
   headersJSON?: string;
   name: string;
+  /**
+   * @min 0
+   * @max 600000
+   */
+  requestTimeoutMS?: number;
   status?: string;
+  userAssertionAudience?: string;
+  userAssertionMode?: "none" | "signed_jwt";
+  userAssertionProviderSlugs?: string[];
 }
 
 export interface CreateUpstreamRequest {
@@ -1583,6 +1714,11 @@ export interface DangerSwitchDatabaseResponse {
 export interface DangerSwitchDatabaseResponseDoc {
   data: DangerSwitchDatabaseResponse;
   errorMsg: string;
+}
+
+export interface DecideAgentApprovalRequest {
+  approved: boolean;
+  note: string;
 }
 
 export interface DeleteAccountRequest {
@@ -2451,6 +2587,19 @@ export interface InspectDirRequest {
 export interface InspectDirResponseDoc {
   data: DirInspectionDTO;
   errorMsg: string;
+}
+
+export interface JWKResponse {
+  alg?: string;
+  crv: string;
+  kid?: string;
+  kty: string;
+  use?: string;
+  x: string;
+}
+
+export interface JWKSResponse {
+  keys: JWKResponse[];
 }
 
 export interface JobEventResponse {
@@ -4680,6 +4829,34 @@ export interface RunResponse {
   userID: number;
 }
 
+export interface SandboxStatsCountersResponse {
+  coldStarts: number;
+  lruEvictions: number;
+  oomKills: number;
+  quotaRejections: number;
+  sessionReuses: number;
+  symlinkRejections: number;
+  timeouts: number;
+  totalExecs: number;
+  warmHits: number;
+}
+
+export interface SandboxStatsResponse {
+  activeSandboxes: number;
+  counters: SandboxStatsCountersResponse;
+  diskTotalBytes: number;
+  diskUsedBytes: number;
+  idleSandboxes: number;
+  maxQueueDepth: number;
+  maxSandboxes: number;
+  memoryTotalBytes: number;
+  memoryUsedBytes: number;
+  queueDepth: number;
+  runtime: string;
+  warmPoolCount: number;
+  warmPoolTarget: number;
+}
+
 export interface SecurityVerificationStartRequest {
   verificationMethod?: "none" | "two_factor" | "email";
 }
@@ -4767,11 +4944,15 @@ export interface ServerResponse {
   lastError: string;
   lastSyncedAt: string | null;
   name: string;
+  requestTimeoutMS: number;
   requiresToolMetadataSyncConfirmation: boolean;
   sortOrder: number;
   status: string;
   toolCount: number;
   updatedAt: string;
+  userAssertionAudience: string;
+  userAssertionMode: "none" | "signed_jwt";
+  userAssertionProviderSlugs: string[];
 }
 
 export interface ServerToolOrderListResponse {
@@ -4963,6 +5144,16 @@ export interface SkillSummaryResponse {
   title: string;
   trigger: string;
   updatedAt: string;
+}
+
+export interface StartAgentRunRequest {
+  conversationId: number;
+  conversationPublicId: string;
+  maxSteps: number;
+  model: string;
+  prompt: string;
+  requireApprovalTools: string[];
+  toolIds: number[];
 }
 
 export interface StorageQuotaResponse {
@@ -5176,6 +5367,7 @@ export interface ToolResponse {
   inputSchemaJSON: string;
   name: string;
   priceNanousd: number;
+  requiresApproval: boolean;
   serverID: number;
   serverName: string;
   sortOrder: number;
@@ -5538,6 +5730,7 @@ export interface UpdateToolRequest {
    * @min 0
    */
   priceNanousd?: number;
+  requiresApproval?: boolean;
   status?: string;
 }
 
@@ -6215,6 +6408,112 @@ export interface VerifyTokenResponseDoc {
   errorMsg: string;
 }
 
+export interface WorkspaceDeleteEntryResponse {
+  deleted: boolean;
+}
+
+export interface WorkspaceDeleteEntryResponseDoc {
+  data: WorkspaceDeleteEntryResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceEntryResponse {
+  isDir: boolean;
+  mimeType: string;
+  modTime: string;
+  name: string;
+  path: string;
+  size: number;
+}
+
+export interface WorkspaceListEntriesResponse {
+  entries: WorkspaceEntryResponse[];
+  path: string;
+}
+
+export interface WorkspaceListEntriesResponseDoc {
+  data: WorkspaceListEntriesResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceMoveEntryRequest {
+  dst: string;
+  src: string;
+}
+
+export interface WorkspaceMoveEntryResponse {
+  dst: string;
+  src: string;
+}
+
+export interface WorkspaceMoveEntryResponseDoc {
+  data: WorkspaceMoveEntryResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceQuotaResponse {
+  maxBytes: number;
+  maxInodes: number;
+  usedBytes: number;
+  usedInodes: number;
+}
+
+export interface WorkspaceQuotaResponseDoc {
+  data: WorkspaceQuotaResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceReadFileResponse {
+  contentBase64: string;
+  content?: string;
+  isBinary: boolean;
+  mimeType: string;
+  modTime: string;
+  offset: number;
+  path: string;
+  size: number;
+  truncated: boolean;
+}
+
+export interface WorkspaceReadFileResponseDoc {
+  data: WorkspaceReadFileResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceSearchMatchResponse {
+  line: number;
+  path: string;
+  snippet: string;
+}
+
+export interface WorkspaceSearchResponse {
+  matches: WorkspaceSearchMatchResponse[];
+  truncated: boolean;
+}
+
+export interface WorkspaceSearchResponseDoc {
+  data: WorkspaceSearchResponse;
+  errorMsg: string;
+}
+
+export interface WorkspaceWriteFileRequest {
+  contentBase64: string;
+  content: string;
+  createDirs: boolean;
+  path: string;
+}
+
+export interface WorkspaceWriteFileResponse {
+  modTime: string;
+  path: string;
+  size: number;
+}
+
+export interface WorkspaceWriteFileResponseDoc {
+  data: WorkspaceWriteFileResponse;
+  errorMsg: string;
+}
+
 export interface WriteKnowledgeBaseRequest {
   /** @maxLength 255 */
   description?: string;
@@ -6274,7 +6573,40 @@ export interface WriteUIComponentRequest {
   version?: number;
 }
 
+export namespace WellKnown {
+  /**
+   * @description 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置 Ed25519 私钥时返回空 keys 数组
+   * @tags mcp
+   * @name McpJwksJsonList
+   * @summary 获取 MCP 用户身份断言公钥集合 (JWKS)
+   * @request GET:/.well-known/mcp-jwks.json
+   */
+  export namespace McpJwksJsonList {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = JWKSResponse;
+  }
+}
+
 export namespace Admin {
+  /**
+   * @description 管理员随时可查询（即使未启用也返回配置状态），用于运维监控面板展示
+   * @tags admin/agent-runtime
+   * @name AgentRuntimeStatsList
+   * @summary 查询 Agent Runtime 与 sandboxd 集群容量与健康水位
+   * @request GET:/admin/agent-runtime/stats
+   * @secure
+   */
+  export namespace AgentRuntimeStatsList {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AdminAgentRuntimeStatsResponseDoc;
+  }
+
   /**
    * @description 分页查询站点公告
    * @tags admin-announcements
@@ -10044,6 +10376,175 @@ export namespace Admin {
   }
 }
 
+export namespace Agent {
+  /**
+   * No description
+   * @tags agent
+   * @name ApprovalsList
+   * @summary 查询当前用户的 HITL 审批列表
+   * @request GET:/agent/approvals
+   * @secure
+   */
+  export namespace ApprovalsList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 按会话 ID 或公开 ID 筛选 */
+      conversationId?: string;
+      /** 页码（默认 1） */
+      page?: number;
+      /** 每页条数（默认 20） */
+      page_size?: number;
+      /** 按审批状态筛选(pending/approved/rejected/expired) */
+      status?: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentApprovalPageResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags agent
+   * @name ApprovalsDecisionCreate
+   * @summary 提交高风险工具人工审批决策（批准或拒绝）
+   * @request POST:/agent/approvals/{approvalId}/decision
+   * @secure
+   */
+  export namespace ApprovalsDecisionCreate {
+    export type RequestParams = {
+      /** 审批请求 ID */
+      approvalId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = DecideAgentApprovalRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentApprovalResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags agent
+   * @name RunsList
+   * @summary 分页查询 Agent 运行列表
+   * @request GET:/agent/runs
+   * @secure
+   */
+  export namespace RunsList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 按会话 ID 或公开 ID 筛选 */
+      conversationId?: string;
+      /** 页码（默认 1） */
+      page?: number;
+      /** 每页条数（默认 20） */
+      page_size?: number;
+      /** 按运行状态筛选(running/waiting_approval/completed/failed/canceled) */
+      status?: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentRunPageResponseDoc;
+  }
+
+  /**
+   * @description 创建并异步启动独立于单次 HTTP 请求的多步 Agent 任务，客户端可通过 stream 接口按 last_event_id 实时订阅与断线续传
+   * @tags agent
+   * @name RunsCreate
+   * @summary 发起后台 Agent 运行
+   * @request POST:/agent/runs
+   * @secure
+   */
+  export namespace RunsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = StartAgentRunRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentRunResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags agent
+   * @name RunsDetail
+   * @summary 查询单次 Agent 运行详情、轨迹与待审批列表
+   * @request GET:/agent/runs/{runId}
+   * @secure
+   */
+  export namespace RunsDetail {
+    export type RequestParams = {
+      /** Agent 运行 ID */
+      runId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentRunDetailResponseDoc;
+  }
+
+  /**
+   * @description 立即取消后台运行上下文并中断正在执行的沙箱命令
+   * @tags agent
+   * @name RunsCancelCreate
+   * @summary 取消正在执行的 Agent 运行
+   * @request POST:/agent/runs/{runId}/cancel
+   * @secure
+   */
+  export namespace RunsCancelCreate {
+    export type RequestParams = {
+      /** Agent 运行 ID */
+      runId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentRunResponseDoc;
+  }
+
+  /**
+   * @description 回收沙箱计算资源，用户持久化云盘工作区文件保持不变
+   * @tags agent
+   * @name RunsReleaseSandboxCreate
+   * @summary 主动释放运行关联的按需沙箱
+   * @request POST:/agent/runs/{runId}/release-sandbox
+   * @secure
+   */
+  export namespace RunsReleaseSandboxCreate {
+    export type RequestParams = {
+      /** Agent 运行 ID */
+      runId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = AgentReleaseSandboxResponseDoc;
+  }
+
+  /**
+   * @description 以 text/event-stream 推送 Append-Only Trajectory 事件；支持 last_event_id 查询参数或 Last-Event-ID 请求头从上次断开处无损续流
+   * @tags agent
+   * @name RunsStreamList
+   * @summary 订阅 Agent 轨迹事件流（SSE 断点续传）
+   * @request GET:/agent/runs/{runId}/stream
+   * @secure
+   */
+  export namespace RunsStreamList {
+    export type RequestParams = {
+      /** Agent 运行 ID */
+      runId: string;
+    };
+    export type RequestQuery = {
+      /** 已接收的最后事件序号（优先于 Last-Event-ID 请求头） */
+      last_event_id?: number;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {
+      /** 标准 SSE 断点续传事件序号 */
+      "Last-Event-ID"?: string;
+    };
+    export type ResponseBody = string;
+  }
+}
+
 export namespace Announcements {
   /**
    * @description 登录用户获取当前可展示的站点公告列表
@@ -12013,6 +12514,21 @@ export namespace Llm {
 
 export namespace Mcp {
   /**
+   * @description 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置 Ed25519 私钥时返回空 keys 数组
+   * @tags mcp
+   * @name JwksJsonList
+   * @summary 获取 MCP 用户身份断言公钥集合 (JWKS)
+   * @request GET:/mcp/jwks.json
+   */
+  export namespace JwksJsonList {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = JWKSResponse;
+  }
+
+  /**
    * @description 获取当前聊天侧可选择的 MCP 工具
    * @tags mcp
    * @name ToolsList
@@ -13363,5 +13879,171 @@ export namespace Users {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = File;
+  }
+}
+
+export namespace Workspace {
+  /**
+   * @description 按当前登录用户隔离列出云盘工作区目录树（零沙箱开销）
+   * @tags workspace
+   * @name EntriesList
+   * @summary 列出工作区目录条目
+   * @request GET:/workspace/entries
+   * @secure
+   */
+  export namespace EntriesList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 遍历深度（默认 1，最大 10） */
+      depth?: number;
+      /** 相对目录路径（默认根目录） */
+      path?: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceListEntriesResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags workspace
+   * @name EntryDelete
+   * @summary 删除工作区文件或目录
+   * @request DELETE:/workspace/entry
+   * @secure
+   */
+  export namespace EntryDelete {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 待删除的工作区路径 */
+      path: string;
+      /** 是否递归删除非空目录 */
+      recursive?: boolean;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceDeleteEntryResponseDoc;
+  }
+
+  /**
+   * @description 读取文件内容（JSON 含文本/base64），或携带 download=1 直接流式下载原始二进制文件
+   * @tags workspace
+   * @name FileList
+   * @summary 读取或下载工作区文件
+   * @request GET:/workspace/file
+   * @secure
+   */
+  export namespace FileList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 设为 1 或 true 时直接返回原始文件下载响应 */
+      download?: number;
+      /** 最大读取字节数 */
+      limit?: number;
+      /** 起始字节偏移量 */
+      offset?: number;
+      /** 工作区文件相对路径 */
+      path: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceReadFileResponseDoc;
+  }
+
+  /**
+   * @description 通过 JSON 写入 UTF-8 文本（content）或二进制 base64（contentBase64）到用户工作区
+   * @tags workspace
+   * @name FileUpdate
+   * @summary 写入工作区文件
+   * @request PUT:/workspace/file
+   * @secure
+   */
+  export namespace FileUpdate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = WorkspaceWriteFileRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceWriteFileResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags workspace
+   * @name MoveCreate
+   * @summary 移动或重命名工作区文件或目录
+   * @request POST:/workspace/move
+   * @secure
+   */
+  export namespace MoveCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = WorkspaceMoveEntryRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceMoveEntryResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags workspace
+   * @name QuotaList
+   * @summary 查询当前用户工作区配额
+   * @request GET:/workspace/quota
+   * @secure
+   */
+  export namespace QuotaList {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceQuotaResponseDoc;
+  }
+
+  /**
+   * No description
+   * @tags workspace
+   * @name SearchList
+   * @summary 在工作区中全文搜索文件
+   * @request GET:/workspace/search
+   * @secure
+   */
+  export namespace SearchList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 文件名通配符（如 *.py） */
+      glob?: string;
+      /** 最大命中条数（默认 50，最大 500） */
+      maxResults?: number;
+      /** 搜索关键词 */
+      query: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceSearchResponseDoc;
+  }
+
+  /**
+   * @description 使用 multipart/form-data 上传单个文件到目标工作区路径
+   * @tags workspace
+   * @name UploadCreate
+   * @summary 上传文件到工作区
+   * @request POST:/workspace/upload
+   * @secure
+   */
+  export namespace UploadCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = {
+      /** 是否自动创建父目录（默认 true） */
+      createDirs?: boolean;
+      /**
+       * 上传的文件
+       * @format binary
+       */
+      file: File;
+      /** 目标文件或目录路径（默认根目录 + 原文件名） */
+      path?: string;
+    };
+    export type RequestHeaders = {};
+    export type ResponseBody = WorkspaceWriteFileResponseDoc;
   }
 }
