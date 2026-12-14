@@ -146,6 +146,7 @@ type ChatAreaProps = {
   billingDisplayUsdToCnyRate?: number | null;
   splitRightInset?: boolean;
   contentWidthClassName?: string;
+  headerActions?: React.ReactNode;
   onScreenshotLatest?: () => void;
   onScreenshotSelect?: () => void;
   screenshot?: {
@@ -575,6 +576,7 @@ export function ChatArea({
   billingDisplayUsdToCnyRate = null,
   splitRightInset = false,
   contentWidthClassName = "max-w-[1080px]",
+  headerActions,
   onScreenshotLatest,
   onScreenshotSelect,
   screenshot,
@@ -663,20 +665,23 @@ export function ChatArea({
             onScreenshotLatest={onScreenshotLatest}
             onScreenshotSelect={onScreenshotSelect}
           />
-          {canOperateConversation ? (
-            <ConversationShareExportIconDropdown
-              label={shareExportLabel}
-              shareLabel={shareLabel}
-              exportLabel={t("labelMenu.exportJSON")}
-              active={shareActive}
-              onShare={onShare}
-              onExport={onExport}
-              screenshotLatestLabel={tScreenshot("captureLatest")}
-              screenshotSelectLabel={tScreenshot("captureSelect")}
-              onScreenshotLatest={onScreenshotLatest}
-              onScreenshotSelect={onScreenshotSelect}
-            />
-          ) : null}
+          <div className="flex shrink-0 items-center gap-1">
+            {headerActions}
+            {canOperateConversation ? (
+              <ConversationShareExportIconDropdown
+                label={shareExportLabel}
+                shareLabel={shareLabel}
+                exportLabel={t("labelMenu.exportJSON")}
+                active={shareActive}
+                onShare={onShare}
+                onExport={onExport}
+                screenshotLatestLabel={tScreenshot("captureLatest")}
+                screenshotSelectLabel={tScreenshot("captureSelect")}
+                onScreenshotLatest={onScreenshotLatest}
+                onScreenshotSelect={onScreenshotSelect}
+              />
+            ) : null}
+          </div>
         </div>
       </div>
 

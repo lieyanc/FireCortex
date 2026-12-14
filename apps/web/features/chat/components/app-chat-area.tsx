@@ -55,9 +55,15 @@ import { useChatUIBlockStateRuntime } from "@/features/chat/hooks/use-chat-ui-bl
 import { filterAvailableMCPToolIDs } from "@/features/chat/model/chat-mcp-tool-defaults";
 import type { ChatAreaMessage, } from "@/features/chat/types/messages";
 import { useSettingsChatPreferences } from "@/features/settings";
+import {
+  WorkspaceDrawer,
+  type WorkspaceDrawerBadgeState,
+  WorkspaceToggleButton,
+} from "@/features/workspace";
 import { cn } from "@/lib/utils";
 import type { ConversationDTO, ConversationOptions } from "@/shared/api/conversation-types";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
+import { useFeature } from "@/shared/capabilities";
 import { DeleteFilesOption } from "@/entities/file";
 import { hasMultipleImageAttachmentProcessors, normalizeImageAttachmentProcessorSelection } from "@/entities/mcp";
 import { resolveChatContentWidthClassName } from "@/entities/user-settings";
@@ -141,6 +147,18 @@ export function AppChatArea() {
     reuseModelOptions,
   } = useSettingsChatPreferences();
   const { modelRouterEnabled } = useFeaturePolicy();
+  const agentWorkspaceEnabled = useFeature("agentWorkspace");
+  const showAgentWorkspace = agentWorkspaceEnabled && !temporaryMode;
+  const [workspaceOpen, setWorkspaceOpen] = React.useState(false);
+  const [workspaceBadge, setWorkspaceBadge] = React.useState<WorkspaceDrawerBadgeState>({
+    running: false,
+    pendingApprovals: 0,
+  });
+  React.useEffect(() => {
+    if (!showAgentWorkspace) {
+      setWorkspaceOpen(false);
+    }
+  }, [showAgentWorkspace]);
   const items = useSidebarConversationField("items");
   const projects = useSidebarConversationField("projects");
   const projectsLoading = useSidebarConversationField("projectsLoading");
@@ -711,6 +729,37 @@ export function AppChatArea() {
     />
   ) : null;
   const hasInlineArtifact = Boolean((artifactWorkspace.activeArtifact || activeBlock) && artifactWorkspace.isInlineViewport);
+  const workspaceModelOptions = React.useMemo(
+    () =>
+      modelOptions.map((item) => ({
+        platformModelName: item.platformModelName,
+        displayName: item.platformModelName,
+      })),
+    [modelOptions],
+  );
+  const toggleWorkspaceDrawer = React.useCallback(() => {
+    setWorkspaceOpen((prev) => {
+      const next = !prev;
+      if (next && artifactWorkspace.isInlineViewport) {
+        artifactWorkspace.closeArtifact();
+        artifactWorkspace.closeBlock();
+      }
+      return next;
+    });
+  }, [artifactWorkspace]);
+  React.useEffect(() => {
+    if (hasInlineArtifact && workspaceOpen) {
+      setWorkspaceOpen(false);
+    }
+  }, [hasInlineArtifact, workspaceOpen]);
+  const workspaceToggleButton = showAgentWorkspace ? (
+    <WorkspaceToggleButton
+      open={workspaceOpen}
+      running={workspaceBadge.running}
+      pendingApprovals={workspaceBadge.pendingApprovals}
+      onToggle={toggleWorkspaceDrawer}
+    />
+  ) : null;
   const workspaceGridColumns = hasInlineArtifact
     ? `minmax(0, ${1 - artifactWorkspace.artifactRatio}fr) minmax(0, ${artifactWorkspace.artifactRatio}fr)`
     : "minmax(0, 1fr) minmax(0, 0fr)";
@@ -837,8 +886,9 @@ export function AppChatArea() {
   return (
     <UIBlockRegistryProvider components={uiComponents}>
     <UIBlockActionsProvider actions={uiBlockActions}>
+    <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden">
     <div
-      className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden md:overflow-visible"
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:overflow-visible"
       onDragEnter={onFileDragEnter}
       onDragOver={onFileDragOver}
       onDragLeave={onFileDragLeave}
@@ -849,6 +899,11 @@ export function AppChatArea() {
           active={temporaryMode}
           requiresExitConfirmation={temporaryRuntime.sending || temporaryRuntime.messages.length > 0}
         />
+      ) : null}
+      {shouldUseCenteredComposer && workspaceToggleButton ? (
+        <div className="absolute right-3 top-2.5 z-30 md:right-10">
+          {workspaceToggleButton}
+        </div>
       ) : null}
       {shouldUseCenteredComposer ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -942,8 +997,9 @@ export function AppChatArea() {
                   sendShortcut={sendShortcut}
                   billingDisplayCurrency={billingDisplayCurrency}
                   billingDisplayUsdToCnyRate={billingDisplayUsdToCnyRate}
-                  splitRightInset={hasInlineArtifact}
+                  splitRightInset={hasInlineArtifact || (workspaceOpen && artifactWorkspace.isInlineViewport)}
                   contentWidthClassName={chatContentWidthClassName}
+                  headerActions={workspaceToggleButton}
                   onScreenshotLatest={screenshot.captureLatestMessages}
                   onScreenshotSelect={screenshot.startSelectionScreenshot}
                   screenshot={{
@@ -1043,6 +1099,19 @@ export function AppChatArea() {
           </AlertDialog>
         </>
       ) : null}
+    </div>
+    {showAgentWorkspace ? (
+      <WorkspaceDrawer
+        open={workspaceOpen}
+        onOpenChange={setWorkspaceOpen}
+        isInlineViewport={artifactWorkspace.isInlineViewport}
+        conversationPublicID={conversationID}
+        selectedModelName={selectedPlatformModelName}
+        modelOptions={workspaceModelOptions}
+        selectedToolIDs={selectedToolIDs}
+        onBadgeStateChange={setWorkspaceBadge}
+      />
+    ) : null}
     </div>
     </UIBlockActionsProvider>
     </UIBlockRegistryProvider>

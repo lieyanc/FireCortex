@@ -29,6 +29,7 @@ const FEATURE_DOMAINS = {
   setup: "setup",
   share: "share",
   shell: "shell",
+  workspace: "workspace",
 };
 
 // Admin hooks are `use-admin-<section>-<purpose>.ts`. These serve several sections
