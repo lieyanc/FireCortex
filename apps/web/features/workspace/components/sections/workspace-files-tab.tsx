@@ -55,7 +55,6 @@ import {
   detectWorkspacePreviewKind,
   formatWorkspaceBytes,
   formatWorkspacePercent,
-  joinWorkspacePath,
 } from "@/features/workspace/model/workspace-utils";
 import type { WorkspaceTreeNode } from "@/features/workspace/types/workspace";
 import { cn } from "@/lib/utils";
@@ -660,5 +659,3 @@ export function WorkspaceFilesTab({
     </div>
   );
 }
-
-export { joinWorkspacePath };

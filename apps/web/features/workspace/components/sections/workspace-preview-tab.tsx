@@ -85,22 +85,23 @@ export function WorkspacePreviewTab({
     setEditMode(previewKind === "code");
   }, [path, previewKind]);
 
+  const activeText = editable ? draftContent : content;
+
   const parsedTable = React.useMemo(() => {
     if (previewKind !== "table" || !path) {
       return null;
     }
     const ext = getFileExtension(path);
     const delimiter = ext === "tsv" || mimeType.includes("tab-separated-values") ? "\t" : ",";
-    return parseDelimitedTable(draftContent || content, delimiter, MAX_TABLE_ROWS);
-  }, [content, draftContent, mimeType, path, previewKind]);
+    return parseDelimitedTable(activeText, delimiter, MAX_TABLE_ROWS);
+  }, [activeText, mimeType, path, previewKind]);
 
   const lineCount = React.useMemo(() => {
-    const text = draftContent || content;
-    if (!text) {
+    if (!activeText) {
       return 0;
     }
-    return text.split("\n").length;
-  }, [content, draftContent]);
+    return activeText.split("\n").length;
+  }, [activeText]);
 
   if (!path) {
     return (
@@ -239,14 +240,14 @@ export function WorkspacePreviewTab({
             {/* Strictly empty sandbox attribute disables scripts, forms, popups, and same-origin access. */}
             <iframe
               sandbox=""
-              srcDoc={draftContent || content}
+              srcDoc={activeText}
               title={t("htmlFrameTitle", { path })}
               className="min-h-[380px] w-full flex-1 rounded-md border border-border/60 bg-white"
             />
           </div>
         ) : previewKind === "markdown" && !editMode ? (
           <div className="prose-sm max-w-none">
-            <StreamdownRender content={draftContent || content} />
+            <StreamdownRender content={activeText} />
           </div>
         ) : previewKind === "table" && !editMode && parsedTable ? (
           <div className="space-y-2">

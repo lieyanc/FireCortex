@@ -24,6 +24,42 @@ type UseWorkspacePreviewParams = {
 };
 
 const MAX_INLINE_PREVIEW_BYTES = 1024 * 1024;
+const PDF_MAGIC_BYTES = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // "%PDF-"
+
+async function hasPDFMagicHeader(blob: Blob): Promise<boolean> {
+  if (blob.size < PDF_MAGIC_BYTES.length) {
+    return false;
+  }
+  const header = new Uint8Array(await blob.slice(0, PDF_MAGIC_BYTES.length).arrayBuffer());
+  if (header.length < PDF_MAGIC_BYTES.length) {
+    return false;
+  }
+  return PDF_MAGIC_BYTES.every((byte, idx) => header[idx] === byte);
+}
+
+async function prepareSafeBlobPreview(
+  blob: Blob,
+  kind: WorkspacePreviewKind,
+  fallbackMimeType: string,
+): Promise<{ kind: WorkspacePreviewKind; blobURL: string | null; mimeType: string }> {
+  if (kind === "pdf") {
+    const validPDF = await hasPDFMagicHeader(blob);
+    if (!validPDF) {
+      return { kind: "binary", blobURL: null, mimeType: fallbackMimeType };
+    }
+    const safePDFBlob = new Blob([blob], { type: "application/pdf" });
+    return {
+      kind: "pdf",
+      blobURL: URL.createObjectURL(safePDFBlob),
+      mimeType: "application/pdf",
+    };
+  }
+  return {
+    kind,
+    blobURL: URL.createObjectURL(blob),
+    mimeType: fallbackMimeType,
+  };
+}
 
 export function useWorkspacePreview({ path, enabled, onSaved }: UseWorkspacePreviewParams) {
   const t = useTranslations("workspace.preview");
@@ -81,15 +117,22 @@ export function useWorkspacePreview({ path, enabled, onSaved }: UseWorkspacePrev
           if (!active) {
             return;
           }
-          const nextURL = URL.createObjectURL(downloaded.blob);
-          blobURLRef.current = nextURL;
-          setBlobURL(nextURL);
-          setMimeType(downloaded.contentType);
+          const detectedKind = detectWorkspacePreviewKind(targetPath, downloaded.contentType, true);
+          const prepared = await prepareSafeBlobPreview(downloaded.blob, detectedKind, downloaded.contentType);
+          if (!active) {
+            if (prepared.blobURL) {
+              URL.revokeObjectURL(prepared.blobURL);
+            }
+            return;
+          }
+          blobURLRef.current = prepared.blobURL;
+          setBlobURL(prepared.blobURL);
+          setMimeType(prepared.mimeType);
           setSize(downloaded.size);
           setTruncated(false);
           setContent("");
           setDraftContent("");
-          setPreviewKind(detectWorkspacePreviewKind(targetPath, downloaded.contentType, true));
+          setPreviewKind(prepared.kind);
           return;
         }
 
@@ -102,7 +145,6 @@ export function useWorkspacePreview({ path, enabled, onSaved }: UseWorkspacePrev
           return;
         }
         const kind = detectWorkspacePreviewKind(targetPath, file.mimeType, file.isBinary);
-        setPreviewKind(kind);
         setMimeType(file.mimeType || "text/plain");
         setSize(file.size);
         setTruncated(Boolean(file.truncated));
@@ -112,15 +154,25 @@ export function useWorkspacePreview({ path, enabled, onSaved }: UseWorkspacePrev
           if (!active) {
             return;
           }
-          const nextURL = URL.createObjectURL(downloaded.blob);
-          blobURLRef.current = nextURL;
-          setBlobURL(nextURL);
+          const prepared = await prepareSafeBlobPreview(downloaded.blob, kind, downloaded.contentType);
+          if (!active) {
+            if (prepared.blobURL) {
+              URL.revokeObjectURL(prepared.blobURL);
+            }
+            return;
+          }
+          blobURLRef.current = prepared.blobURL;
+          setBlobURL(prepared.blobURL);
+          setMimeType(prepared.mimeType);
+          setPreviewKind(prepared.kind);
           setContent("");
           setDraftContent("");
         } else if (file.isBinary) {
+          setPreviewKind(kind);
           setContent("");
           setDraftContent("");
         } else {
+          setPreviewKind(kind);
           const text = file.content ?? "";
           setContent(text);
           setDraftContent(text);
