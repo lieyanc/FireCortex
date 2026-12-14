@@ -39,7 +39,7 @@ FireCortex brings together multi-provider access, files and RAG, MCP tools, bill
 | --- | --- |
 | Intelligent model routing | In progress |
 | Adaptive tool injection | Planned |
-| Agent runtime | Planned |
+| Agent runtime | Implemented |
 
 ## Features
 
@@ -140,8 +140,9 @@ The backend keeps clear internal boundaries: `backend/cmd/server` is the executa
 │   ├── components/            # UI primitives and visual components
 │   └── public/                # static assets
 ├── packages/api-contract/     # generated TypeScript API contract
-├── deploy/services/                    # optional extraction and OCR services
-├── deploy/                    # systemd unit example
+├── sandboxd/                  # standalone multi-tenant workspace & shell sandbox engine
+├── deploy/services/           # optional extraction and OCR services
+├── deploy/                    # systemd unit examples (firecortex.service, sandboxd.service)
 ├── docs/                      # project guides
 ├── scripts/                   # binary build and version sync scripts
 └── config*.example.json       # deployment profile overlays
@@ -598,6 +599,9 @@ Web, App, and Desktop clients then reuse that instance callback automatically. T
 ## Documentation
 
 - Architecture: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- Cloud Agent Runtime architecture: [docs/AGENT_RUNTIME.md](./docs/AGENT_RUNTIME.md)
+- Agent Runtime operator & security runbook: [docs/AGENT_RUNTIME_RUNBOOK.md](./docs/AGENT_RUNTIME_RUNBOOK.md)
+- Standalone sandbox engine (`sandboxd`): [sandboxd/README.md](./sandboxd/README.md)
 - Custom branding: [docs/BRANDING.md](./docs/BRANDING.md)
 - Backend guide: [backend/README.md](./backend/README.md)
 - Backend standards: [backend/docs/README.md](./backend/docs/README.md)

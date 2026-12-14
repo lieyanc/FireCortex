@@ -1,0 +1,114 @@
+# Production systemd unit for FireCortex sandboxd (multi-tenant workspace FS & on-demand shell sandbox engine).
+#
+# Full deployment guide (XFS Project Quota, gVisor runsc, containerd, cgroups v2, monitoring):
+#   docs/AGENT_RUNTIME_RUNBOOK.md
+#
+# Installation summary (Ubuntu / Debian / RHEL with Linux cgroups v2 + containerd + runsc):
+#   1. Create dedicated service user (sharing the `firecortex` group for Unix socket access):
+#        sudo useradd --system --home-dir /var/lib/sandboxd --shell /usr/sbin/nologin --gid firecortex sandboxd
+#   2. Prepare binary, workspace volume (mounted with XFS `prjquota`), and secret env file:
+#        sudo install -d -o root -g root -m 0755 /opt/sandboxd
+#        sudo install -m 0755 sandboxd-linux-amd64 /opt/sandboxd/sandboxd
+#        sudo install -d -o sandboxd -g firecortex -m 0750 /var/lib/sandboxd /var/log/sandboxd
+#        sudo install -d -o root -g root -m 0750 /etc/sandboxd
+#        printf 'SANDBOXD_AUTH_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/sandboxd/sandboxd.env >/dev/null
+#        sudo chown root:firecortex /etc/sandboxd/sandboxd.env
+#        sudo chmod 0640 /etc/sandboxd/sandboxd.env
+#   3. Install and start the unit:
+#        sudo cp deploy/sandboxd.service /etc/systemd/system/sandboxd.service
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now sandboxd
+#        sudo systemctl status sandboxd
+#
+# Permissions note:
+#   - The Unix socket /run/sandboxd/sandboxd.sock is created with mode 0660 owned by sandboxd:firecortex,
+#     so the `firecortex` service user can connect locally while all other local users are denied.
+#   - For cross-host deployments, switch `--listen` to `https://0.0.0.0:9443` with `--tls-cert`, `--tls-key`,
+#     and `--tls-client-ca` for mutual TLS (mTLS).
+
+[Unit]
+Description=FireCortex sandboxd Workspace and Shell Sandbox Engine
+Documentation=https://github.com/lieyanc/FireCortex/blob/dev/docs/AGENT_RUNTIME_RUNBOOK.md
+Wants=network-online.target containerd.service
+After=network-online.target containerd.service
+
+[Service]
+Type=simple
+User=sandboxd
+Group=firecortex
+# Add containerd/docker group if /run/containerd/containerd.sock is group-accessible instead of root-only.
+# SupplementaryGroups=containerd
+
+# Optional secrets file containing SANDBOXD_AUTH_TOKEN=... (mode 0640 root:firecortex).
+EnvironmentFile=-/etc/sandboxd/sandboxd.env
+
+# Managed runtime, state, and audit log directories.
+RuntimeDirectory=sandboxd
+RuntimeDirectoryMode=0750
+StateDirectory=sandboxd
+StateDirectoryMode=0750
+LogsDirectory=sandboxd
+LogsDirectoryMode=0750
+WorkingDirectory=/var/lib/sandboxd
+
+# Reference sizing for a 32-core / 128 GB host (see docs/AGENT_RUNTIME.md §6.1):
+#   - 60 concurrent bound sandboxes (1.5 vCPU, 1 GiB RAM, swap=0, pids.max=128)
+#   - 8 pre-warmed unassigned sandboxes, 100 bounded wait queue, 3m idle TTL
+#   - 2 GiB + 20,000 inodes hard per-user workspace quota
+ExecStart=/opt/sandboxd/sandboxd \
+  --listen unix:///run/sandboxd/sandboxd.sock \
+  --data-dir /var/lib/sandboxd \
+  --runtime gvisor \
+  --containerd-socket /run/containerd/containerd.sock \
+  --sandbox-image firecortex/sandbox-base:latest \
+  --warm-pool 8 \
+  --max-sandboxes 60 \
+  --max-queue 100 \
+  --idle-ttl 3m \
+  --queue-timeout 30s \
+  --max-bytes-per-user 2147483648 \
+  --max-inodes-per-user 20000 \
+  --default-timeout 60s \
+  --sandbox-cpu 1.5 \
+  --sandbox-memory-mb 1024 \
+  --sandbox-pids 128 \
+  --audit-log /var/log/sandboxd/audit.jsonl
+
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+# File descriptor and task limits sized for high-concurrency SSE streaming + containerd control traffic.
+LimitNOFILE=65535
+LimitNPROC=32768
+TasksMax=8192
+
+# Host resource guardrails for a 32C / 128 GB node (adjust for smaller or larger hosts).
+# Delegate cgroups v2 subtree management when running child runsc/nsjail processes directly.
+Delegate=yes
+CPUQuota=2000%
+MemoryHigh=88G
+MemoryMax=94G
+MemorySwapMax=0
+
+# Filesystem and kernel hardening.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sandboxd /run/sandboxd /var/log/sandboxd /run/containerd
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+UMask=0027
+
+# Minimal capabilities needed when sandboxd applies Linux XFS/ext4 Project Quotas via quotactl/FS_IOC_FSSETXATTR.
+# If quotas are managed externally or running without kernel project quotas, remove AmbientCapabilities
+# and enable NoNewPrivileges=true.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE
+AmbientCapabilities=CAP_SYS_ADMIN
+
+[Install]
+WantedBy=multi-user.target

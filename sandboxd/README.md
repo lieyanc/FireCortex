@@ -122,11 +122,21 @@ Errors use `{"error":{"code":"<snake_case>","message":"<detail>"}}` with HTTP `5
 
 ---
 
-## Testing
+## Testing, Red-Team & Load Benchmarking
 
 ```bash
 cd sandboxd
 CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
-CGO_ENABLED=0 go test -race ./...
+CGO_ENABLED=0 go test -count=1 ./...
+go test -race -count=1 ./test/redteam ./test/bench
+
+# Run automated adversarial red-team suite (embedded dev-local or live --endpoint)
+CGO_ENABLED=0 go run ./cmd/sandboxd-redteam
+CGO_ENABLED=0 go run ./cmd/sandboxd-redteam --endpoint unix:///run/sandboxd/sandboxd.sock --auth-token "$SANDBOXD_AUTH_TOKEN" --format json
+
+# Run 300-concurrent conversation load benchmark (20% shell / 80% workspace FS)
+CGO_ENABLED=0 go run ./cmd/sandboxd-bench -conversations 300 -shell-ratio 0.20 -rounds 2 -max-sandboxes 40 -warm-pool 8
 ```
+
+For production systemd installation ([`deploy/sandboxd.service`](../deploy/sandboxd.service)), XFS Project Quota setup, `gVisor`/`containerd` configuration, monitoring thresholds, and disaster recovery, see [docs/AGENT_RUNTIME_RUNBOOK.md](../docs/AGENT_RUNTIME_RUNBOOK.md).

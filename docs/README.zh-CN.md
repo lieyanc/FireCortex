@@ -39,7 +39,7 @@ FireCortex 集成了多上游模型接入、文件与 RAG、MCP 工具、计费�
 | --- | --- |
 | 智能模型路由 | 进行中 |
 | 自适应工具注入 | 规划中 |
-| Agent Runtime | 规划中 |
+| Agent Runtime | 已实现 |
 
 ## 核心能力
 
@@ -140,8 +140,9 @@ flowchart TB
 │   ├── components/            # 基础 UI 与视觉组件
 │   └── public/                # 静态资源
 ├── packages/api-contract/     # 生成的 TypeScript API 契约
-├── deploy/services/                    # 可选文档提取与 OCR 服务
-├── deploy/                    # systemd 单元示例
+├── sandboxd/                  # 独立多租户工作区与按需 Shell 沙箱引擎
+├── deploy/services/           # 可选文档提取与 OCR 服务
+├── deploy/                    # systemd 单元示例（firecortex.service、sandboxd.service）
 ├── docs/                      # 项目指南
 ├── scripts/                   # 二进制构建与版本同步脚本
 └── config*.example.json       # 部署方案配置覆盖片段
@@ -598,6 +599,9 @@ Web、App 与桌面端会自动复用当前实例的这个回调。外部身份�
 ## 文档入口
 
 - 系统架构：[docs/ARCHITECTURE.md](./ARCHITECTURE.md)
+- Cloud Agent Runtime 架构：[docs/AGENT_RUNTIME.md](./AGENT_RUNTIME.md)
+- Agent Runtime 生产运维与安全手册：[docs/AGENT_RUNTIME_RUNBOOK.md](./AGENT_RUNTIME_RUNBOOK.md)
+- 独立沙箱引擎（`sandboxd`）：[sandboxd/README.md](../sandboxd/README.md)
 - 自定义品牌：[docs/BRANDING.md](./BRANDING.md)
 - 后端说明：[backend/README.md](../backend/README.md)
 - 后端规范：[backend/docs/README.md](../backend/docs/README.md)

@@ -4,6 +4,8 @@
 
 > **核心设计原则：** FireCortex 主仓只沉淀**100% 通用的“外置大脑”平台能力**；所有面向特定组织（如高校、企业）的私有身份对接、内部业务数据源和品牌部署配置，均通过标准协议（OIDC、MCP、`config.json`）外置到独立私有仓库，确保主仓保持精简与长期可维护。
 
+> **实现状态：** Phase 0（MCP `signed_jwt` 用户身份断言与 JWKS）、Phase 1（`sandboxd` 独立引擎）、Phase 2（FireCortex 通用 Agent Runtime、Workspace 与 Web 工作区 UI）及 Phase 3（自动化红队对抗套件、300 并发压测基准、systemd 加固单元与生产运维手册）均已落地。运维与上线加固请参考 [Agent Runtime 生产运维与安全手册](./AGENT_RUNTIME_RUNBOOK.md) 与 [sandboxd/README.md](../sandboxd/README.md)。
+
 ---
 
 ## 1. 背景与设计目标
@@ -267,11 +269,11 @@ stateDiagram-v2
 
 ---
 
-## 7. 分阶段落地路线
+## 7. 分阶段落地路线与当前状态
 
-| 阶段 | 目标 | 主要交付物 | 涉及仓库 |
-| --- | --- | --- | --- |
-| **Phase 0：身份与内部数据打通** | 不改核心对话结构，先安全打通组织认证与内部数据 | 1. FireCortex 补齐 MCP `signed_jwt` 用户身份透传与超时配置<br/>2. 私有仓库落地 OIDC Bridge + 内部数据 MCP Server | `FireCortex`<br/>`<org>-ai-integration` |
-| **Phase 1：`sandboxd` 独立引擎 MVP** | 在单机 32C/128G 上跑通高密度、强安全按需沙箱与配额云盘 | 1. `os.OpenRoot` 配额云盘（XFS Project Quota）<br/>2. `gVisor (runsc)` + `containerd` 预热池、断网、`cgroups v2` 四维限流与 LRU 驱逐<br/>3. 独立压测与红队安全测试脚本 | `sandboxd` |
-| **Phase 2：FireCortex 通用 Workspace 与 Agent Runtime** | 补全“外置大脑”云端工作空间与长时任务体验 | 1. `ports/workspace`、`ports/sandbox` 与 `sandboxd` 客户端<br/>2. `agentWorkspace` 能力位、Trajectory 后台续跑与 HITL 确认流<br/>3. Web 端工作区云盘文件树、在线预览与终端输出面板 | `FireCortex` |
-| **Phase 3：全链路对抗演练与上线加固** | 验证 1w+ 用户与高对抗场景下的稳定性 | Fork Bomb / 磁盘与 Inode 炸弹 / Symlink 逃逸 / 内网 SSRF 渗透测试、300 并发对话压测、审计告警与容灾演练 | 全部仓库 |
+| 阶段 | 状态 | 目标 | 主要交付物 | 涉及仓库 |
+| --- | --- | --- | --- | --- |
+| **Phase 0：身份与内部数据打通** | 已完成 | 不改核心对话结构，先安全打通组织认证与内部数据 | 1. FireCortex 补齐 MCP `signed_jwt`（EdDSA/HS256 + JWKS）用户身份透传、服务级超时与工具审批标记<br/>2. 私有仓库按 [运维手册 §4](./AGENT_RUNTIME_RUNBOOK.md) 落地 OIDC Bridge + 内部数据 MCP Server | `FireCortex`<br/>`<org>-ai-integration` |
+| **Phase 1：`sandboxd` 独立引擎 MVP** | 已完成 | 在单机 32C/128G 上跑通高密度、强安全按需沙箱与配额云盘 | 1. `os.OpenRoot` 配额云盘（Linux XFS/ext4 Project Quota + 原子逻辑双硬配额）<br/>2. `gVisor (runsc)` + `containerd` / `nsjail` / `dev-local` 驱动、预热池、断网、`cgroups v2` 四维限流与 LRU 驱逐<br/>3. JSONL 结构化审计日志与 Wire Contract v1 | `sandboxd` |
+| **Phase 2：FireCortex 通用 Workspace 与 Agent Runtime** | 已完成 | 补全“外置大脑”云端工作空间与长时任务体验 | 1. `ports/workspace`、`ports/sandbox` 与 `infra/sandboxd` 纯 Go 客户端<br/>2. `agentWorkspace` 能力位、Append-Only Trajectory 断点续传与 HITL 审批流<br/>3. Web 端工作区云盘文件树、在线预览与终端输出面板 | `FireCortex` |
+| **Phase 3：全链路对抗演练与上线加固** | 已完成 | 验证 1w+ 用户与高对抗场景下的稳定性 | 1. 自动化红队安全测试套件（`sandboxd/test/redteam` + `sandboxd/cmd/sandboxd-redteam`）<br/>2. 300 并发对话压测基准（`sandboxd/test/bench` + `sandboxd/cmd/sandboxd-bench`）<br/>3. FireCortex ↔ 真实 `sandboxd` 全链路 E2E 对抗测试（`backend/internal/application/agent/e2e_phase3_test.go`）<br/>4. 生产 systemd 单元（[deploy/sandboxd.service](../deploy/sandboxd.service)）与 [生产运维与安全手册](./AGENT_RUNTIME_RUNBOOK.md) | `FireCortex`<br/>`sandboxd` |
