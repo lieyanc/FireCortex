@@ -21,6 +21,36 @@ func NewHandler(service *appmcp.Service) *Handler {
 	return &Handler{service: service}
 }
 
+// GetJWKS godoc
+// @Summary 获取 MCP 用户身份断言公钥集合 (JWKS)
+// @Description 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合；未配置 Ed25519 私钥时返回空 keys 数组
+// @Tags mcp
+// @Produce json
+// @Success 200 {object} JWKSResponse
+// @Failure 500 {object} ErrorDoc
+// @Router /mcp/jwks.json [get]
+// @Router /.well-known/mcp-jwks.json [get]
+func (h *Handler) GetJWKS(c *gin.Context) {
+	jwks, err := h.service.PublicJWKS()
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	keys := make([]JWKResponse, 0, len(jwks.Keys))
+	for _, key := range jwks.Keys {
+		keys = append(keys, JWKResponse{
+			Kty: key.Kty,
+			Crv: key.Crv,
+			Use: key.Use,
+			Alg: key.Alg,
+			Kid: key.Kid,
+			X:   key.X,
+		})
+	}
+	c.Header("Cache-Control", "public, max-age=300")
+	c.JSON(http.StatusOK, JWKSResponse{Keys: keys})
+}
+
 // ListServers godoc
 // @Summary 获取 MCP 服务列表
 // @Description 管理员查看已配置的 MCP 服务及其工具统计
@@ -84,11 +114,15 @@ func (h *Handler) CreateServer(c *gin.Context) {
 		return
 	}
 	item, err := h.service.CreateServer(c.Request.Context(), appmcp.ServerInput{
-		Name:        req.Name,
-		BaseURL:     req.BaseURL,
-		AuthToken:   req.AuthToken,
-		HeadersJSON: req.HeadersJSON,
-		Status:      req.Status,
+		Name:                       req.Name,
+		BaseURL:                    req.BaseURL,
+		AuthToken:                  req.AuthToken,
+		HeadersJSON:                req.HeadersJSON,
+		Status:                     req.Status,
+		UserAssertionMode:          req.UserAssertionMode,
+		UserAssertionAudience:      req.UserAssertionAudience,
+		UserAssertionProviderSlugs: req.UserAssertionProviderSlugs,
+		RequestTimeoutMS:           req.RequestTimeoutMS,
 	})
 	if err != nil {
 		writeServiceError(c, err)
@@ -121,11 +155,15 @@ func (h *Handler) UpdateServer(c *gin.Context) {
 		return
 	}
 	item, err := h.service.UpdateServer(c.Request.Context(), serverID, appmcp.ServerInput{
-		Name:        req.Name,
-		BaseURL:     req.BaseURL,
-		AuthToken:   req.AuthToken,
-		HeadersJSON: req.HeadersJSON,
-		Status:      req.Status,
+		Name:                       req.Name,
+		BaseURL:                    req.BaseURL,
+		AuthToken:                  req.AuthToken,
+		HeadersJSON:                req.HeadersJSON,
+		Status:                     req.Status,
+		UserAssertionMode:          req.UserAssertionMode,
+		UserAssertionAudience:      req.UserAssertionAudience,
+		UserAssertionProviderSlugs: req.UserAssertionProviderSlugs,
+		RequestTimeoutMS:           req.RequestTimeoutMS,
 	})
 	if err != nil {
 		writeServiceError(c, err)
@@ -258,6 +296,7 @@ func (h *Handler) UpdateTool(c *gin.Context) {
 		AttachmentEncoding:       req.AttachmentEncoding,
 		AttachmentPromptArgument: req.AttachmentPromptArgument,
 		PriceNanousd:             req.PriceNanousd,
+		RequiresApproval:         req.RequiresApproval,
 		Status:                   req.Status,
 	})
 	if err != nil {
@@ -362,6 +401,10 @@ func writeServiceError(c *gin.Context, err error) {
 		errors.Is(err, appmcp.ErrInvalidServerBaseURL),
 		errors.Is(err, appmcp.ErrInvalidServerStatus),
 		errors.Is(err, appmcp.ErrInvalidServerHeaders),
+		errors.Is(err, appmcp.ErrInvalidServerUserAssertionMode),
+		errors.Is(err, appmcp.ErrInvalidServerUserAssertionAudience),
+		errors.Is(err, appmcp.ErrInvalidServerUserAssertionProviders),
+		errors.Is(err, appmcp.ErrInvalidServerRequestTimeout),
 		errors.Is(err, appmcp.ErrInvalidToolStatus),
 		errors.Is(err, appmcp.ErrInvalidToolName),
 		errors.Is(err, appmcp.ErrInvalidToolDesc),
@@ -378,11 +421,23 @@ func writeServiceError(c *gin.Context, err error) {
 }
 
 func toServerResponse(item domainmcp.Server) ServerResponse {
+	assertionMode := item.UserAssertionMode
+	if assertionMode == "" {
+		assertionMode = domainmcp.UserAssertionModeNone
+	}
+	providerSlugs := item.UserAssertionProviderSlugs
+	if providerSlugs == nil {
+		providerSlugs = []string{}
+	}
 	return ServerResponse{
 		ID:                                   item.ID,
 		Name:                                 item.Name,
 		BaseURL:                              item.BaseURL,
 		HeadersJSON:                          security.RedactHeadersJSON(item.HeadersJSON),
+		UserAssertionMode:                    assertionMode,
+		UserAssertionAudience:                item.UserAssertionAudience,
+		UserAssertionProviderSlugs:           providerSlugs,
+		RequestTimeoutMS:                     item.RequestTimeoutMS,
 		Status:                               item.Status,
 		SortOrder:                            item.SortOrder,
 		ToolCount:                            item.ToolCount,
@@ -409,6 +464,7 @@ func toToolResponse(item domainmcp.Tool) ToolResponse {
 		AttachmentEncoding:       item.AttachmentEncoding,
 		AttachmentPromptArgument: item.AttachmentPromptArgument,
 		PriceNanousd:             item.PriceNanousd,
+		RequiresApproval:         item.RequiresApproval,
 		Status:                   item.Status,
 		SortOrder:                item.SortOrder,
 		CreatedAt:                item.CreatedAt,

@@ -143,6 +143,7 @@ func (s *Service) processImageAttachments(
 			ToolName:       processor.toolName,
 			ArgumentsJSON:  normalizedArguments,
 			MCPConfig:      &binding.Config,
+			UserAssertion:  &binding.UserAssertion,
 		})
 		row.LatencyMS = max(time.Since(startedAt).Milliseconds(), 0)
 		if executeErr != nil {

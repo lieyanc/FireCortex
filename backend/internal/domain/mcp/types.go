@@ -8,6 +8,12 @@ const (
 
 	AttachmentEncodingBase64  = "base64"
 	AttachmentEncodingDataURL = "data_url"
+
+	UserAssertionModeNone      = "none"
+	UserAssertionModeSignedJWT = "signed_jwt"
+
+	MinServerRequestTimeoutMS = 1000
+	MaxServerRequestTimeoutMS = 600000
 )
 
 // Server 表示管理员维护的 MCP 服务。
@@ -17,6 +23,10 @@ type Server struct {
 	BaseURL                              string
 	AuthTokenEnc                         string
 	HeadersJSON                          string
+	UserAssertionMode                    string
+	UserAssertionAudience                string
+	UserAssertionProviderSlugs           []string
+	RequestTimeoutMS                     int
 	Status                               string
 	SortOrder                            int
 	ToolCount                            int
@@ -47,9 +57,10 @@ type Tool struct {
 	AttachmentEncoding       string
 	AttachmentPromptArgument string
 	// PriceNanousd 为管理员配置的单次调用价格（nano USD），0 表示该工具不单独计费。
-	PriceNanousd int64
-	Status       string
-	SortOrder    int
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	PriceNanousd     int64
+	RequiresApproval bool
+	Status           string
+	SortOrder        int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }

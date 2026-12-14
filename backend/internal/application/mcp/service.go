@@ -41,11 +41,15 @@ type ReorderServerInput struct {
 }
 
 type ServerInput struct {
-	Name        string
-	BaseURL     string
-	AuthToken   string
-	HeadersJSON string
-	Status      string
+	Name                       string
+	BaseURL                    string
+	AuthToken                  string
+	HeadersJSON                string
+	Status                     string
+	UserAssertionMode          *string
+	UserAssertionAudience      *string
+	UserAssertionProviderSlugs *[]string
+	RequestTimeoutMS           *int
 }
 
 type ToolInput struct {
@@ -56,8 +60,9 @@ type ToolInput struct {
 	AttachmentEncoding       *string
 	AttachmentPromptArgument *string
 	// PriceNanousd 单次调用价格（nano USD），0 表示不单独计费。
-	PriceNanousd *int64
-	Status       *string
+	PriceNanousd     *int64
+	RequiresApproval *bool
+	Status           *string
 }
 
 // SyncServerToolsInput 描述一次 MCP 工具同步请求。
@@ -77,6 +82,15 @@ func (s *Service) SetBillingModeProvider(provider billingModeProvider) {
 	s.billingModeProvider = provider
 }
 
+// PublicJWKS 返回用于校验 X-FireCortex-User-Assertion (EdDSA) 的 RFC 7517 公钥集合。
+// 未配置 Ed25519 私钥时返回空 keys 数组。
+func (s *Service) PublicJWKS() (mcpauth.JWKS, error) {
+	if s == nil || s.cfg == nil {
+		return mcpauth.JWKS{Keys: []mcpauth.JWK{}}, nil
+	}
+	return mcpauth.PublicJWKS(s.cfg.Snapshot().MCPUserAssertionEd25519PrivateKey)
+}
+
 func (s *Service) ListServers(ctx context.Context) ([]domainmcp.Server, error) {
 	return s.repo.ListServers(ctx)
 }
@@ -90,12 +104,32 @@ func (s *Service) CreateServer(ctx context.Context, input ServerInput) (*domainm
 	if err != nil {
 		return nil, err
 	}
+	assertionMode := domainmcp.UserAssertionModeNone
+	if normalized.UserAssertionMode != nil {
+		assertionMode = *normalized.UserAssertionMode
+	}
+	assertionAudience := ""
+	if normalized.UserAssertionAudience != nil {
+		assertionAudience = *normalized.UserAssertionAudience
+	}
+	providerSlugs := []string{}
+	if normalized.UserAssertionProviderSlugs != nil {
+		providerSlugs = *normalized.UserAssertionProviderSlugs
+	}
+	requestTimeoutMS := 0
+	if normalized.RequestTimeoutMS != nil {
+		requestTimeoutMS = *normalized.RequestTimeoutMS
+	}
 	item, err := s.repo.CreateServer(ctx, repository.CreateMCPServerInput{
-		Name:         normalized.Name,
-		BaseURL:      normalized.BaseURL,
-		AuthTokenEnc: tokenEnc,
-		HeadersJSON:  normalized.HeadersJSON,
-		Status:       normalized.Status,
+		Name:                       normalized.Name,
+		BaseURL:                    normalized.BaseURL,
+		AuthTokenEnc:               tokenEnc,
+		HeadersJSON:                normalized.HeadersJSON,
+		UserAssertionMode:          assertionMode,
+		UserAssertionAudience:      assertionAudience,
+		UserAssertionProviderSlugs: providerSlugs,
+		RequestTimeoutMS:           requestTimeoutMS,
+		Status:                     normalized.Status,
 	})
 	if errors.Is(err, repository.ErrMCPServerLimitExceeded) {
 		return nil, ErrServerLimitExceeded
@@ -109,10 +143,14 @@ func (s *Service) UpdateServer(ctx context.Context, serverID uint, input ServerI
 		return nil, err
 	}
 	update := repository.UpdateMCPServerInput{
-		Name:        &normalized.Name,
-		BaseURL:     &normalized.BaseURL,
-		HeadersJSON: &normalized.HeadersJSON,
-		Status:      &normalized.Status,
+		Name:                       &normalized.Name,
+		BaseURL:                    &normalized.BaseURL,
+		HeadersJSON:                &normalized.HeadersJSON,
+		UserAssertionMode:          normalized.UserAssertionMode,
+		UserAssertionAudience:      normalized.UserAssertionAudience,
+		UserAssertionProviderSlugs: normalized.UserAssertionProviderSlugs,
+		RequestTimeoutMS:           normalized.RequestTimeoutMS,
+		Status:                     &normalized.Status,
 	}
 	if normalized.AuthToken != "" {
 		tokenEnc, encryptErr := s.encryptToken(normalized.AuthToken)
@@ -153,10 +191,11 @@ func (s *Service) SyncServerTools(ctx context.Context, input SyncServerToolsInpu
 		return fail(err)
 	}
 	headers = removeSignedUserContextTemplates(headers)
+	timeoutMS := resolveServerSyncTimeoutMS(server.RequestTimeoutMS, s.cfg.Snapshot().MCPToolTimeoutSeconds)
 	tools, err := s.client.ListTools(ctx, portmcp.CallConfig{
 		BaseURL:   server.BaseURL,
 		AuthToken: token,
-		TimeoutMS: mcpServerToolListTimeoutMS,
+		TimeoutMS: timeoutMS,
 		Headers:   headers,
 	})
 	if err != nil {
@@ -219,9 +258,22 @@ func removeSignedUserContextTemplates(headers map[string]string) map[string]stri
 		if strings.TrimSpace(value) == mcpauth.TemplateSignedUserContext {
 			continue
 		}
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			continue
+		}
 		filtered[key] = value
 	}
 	return filtered
+}
+
+func resolveServerSyncTimeoutMS(serverTimeoutMS int, globalTimeoutSeconds int) int {
+	if serverTimeoutMS > 0 {
+		return serverTimeoutMS
+	}
+	if globalTimeoutSeconds > 0 {
+		return globalTimeoutSeconds * 1000
+	}
+	return mcpServerToolListTimeoutMS
 }
 
 func preserveCompatibleToolAttachmentConfig(discovered *domainmcp.Tool, existing domainmcp.Tool) {
@@ -422,16 +474,120 @@ func (s *Service) normalizeServerInput(input ServerInput, requireToken bool) (Se
 	if _, err = parseHeadersJSON(headersJSON); err != nil {
 		return ServerInput{}, ErrInvalidServerHeaders
 	}
+	var userAssertionMode *string
+	if input.UserAssertionMode != nil {
+		mode, modeErr := normalizeUserAssertionMode(*input.UserAssertionMode)
+		if modeErr != nil {
+			return ServerInput{}, modeErr
+		}
+		userAssertionMode = &mode
+	}
+	var userAssertionAudience *string
+	if input.UserAssertionAudience != nil {
+		audience, audErr := normalizeUserAssertionAudience(*input.UserAssertionAudience)
+		if audErr != nil {
+			return ServerInput{}, audErr
+		}
+		userAssertionAudience = &audience
+	}
+	var userAssertionProviderSlugs *[]string
+	if input.UserAssertionProviderSlugs != nil {
+		slugs, slugsErr := normalizeUserAssertionProviderSlugs(*input.UserAssertionProviderSlugs)
+		if slugsErr != nil {
+			return ServerInput{}, slugsErr
+		}
+		userAssertionProviderSlugs = &slugs
+	}
+	var requestTimeoutMS *int
+	if input.RequestTimeoutMS != nil {
+		timeoutMS, timeoutErr := normalizeServerRequestTimeoutMS(*input.RequestTimeoutMS)
+		if timeoutErr != nil {
+			return ServerInput{}, timeoutErr
+		}
+		requestTimeoutMS = &timeoutMS
+	}
 	if requireToken {
 		input.AuthToken = strings.TrimSpace(input.AuthToken)
 	}
 	return ServerInput{
-		Name:        name,
-		BaseURL:     baseURL,
-		AuthToken:   strings.TrimSpace(input.AuthToken),
-		HeadersJSON: headersJSON,
-		Status:      status,
+		Name:                       name,
+		BaseURL:                    baseURL,
+		AuthToken:                  strings.TrimSpace(input.AuthToken),
+		HeadersJSON:                headersJSON,
+		Status:                     status,
+		UserAssertionMode:          userAssertionMode,
+		UserAssertionAudience:      userAssertionAudience,
+		UserAssertionProviderSlugs: userAssertionProviderSlugs,
+		RequestTimeoutMS:           requestTimeoutMS,
 	}, nil
+}
+
+func normalizeUserAssertionMode(raw string) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	if mode == "" {
+		return domainmcp.UserAssertionModeNone, nil
+	}
+	switch mode {
+	case domainmcp.UserAssertionModeNone, domainmcp.UserAssertionModeSignedJWT:
+		return mode, nil
+	default:
+		return "", ErrInvalidServerUserAssertionMode
+	}
+}
+
+func normalizeUserAssertionAudience(raw string) (string, error) {
+	audience := strings.TrimSpace(raw)
+	if audience == "" {
+		return "", nil
+	}
+	if len([]rune(audience)) > 512 || strings.ContainsAny(audience, " \t\r\n") {
+		return "", ErrInvalidServerUserAssertionAudience
+	}
+	return audience, nil
+}
+
+func normalizeUserAssertionProviderSlugs(raw []string) ([]string, error) {
+	if len(raw) > 32 {
+		return nil, ErrInvalidServerUserAssertionProviders
+	}
+	result := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, item := range raw {
+		slug := strings.ToLower(strings.TrimSpace(item))
+		if !isValidProviderSlug(slug) {
+			return nil, ErrInvalidServerUserAssertionProviders
+		}
+		if _, exists := seen[slug]; exists {
+			continue
+		}
+		seen[slug] = struct{}{}
+		result = append(result, slug)
+	}
+	return result, nil
+}
+
+func isValidProviderSlug(slug string) bool {
+	if slug == "" || len(slug) > 64 {
+		return false
+	}
+	for i := 0; i < len(slug); i++ {
+		ch := slug[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func normalizeServerRequestTimeoutMS(value int) (int, error) {
+	if value == 0 {
+		return 0, nil
+	}
+	if value < domainmcp.MinServerRequestTimeoutMS || value > domainmcp.MaxServerRequestTimeoutMS {
+		return 0, ErrInvalidServerRequestTimeout
+	}
+	return value, nil
 }
 
 func (s *Service) validateServerBaseURL(raw string) error {
@@ -463,6 +619,10 @@ func normalizeToolInput(input ToolInput) (repository.UpdateMCPToolInput, error) 
 			return update, ErrInvalidToolPrice
 		}
 		update.PriceNanousd = &price
+	}
+	if input.RequiresApproval != nil {
+		requiresApproval := *input.RequiresApproval
+		update.RequiresApproval = &requiresApproval
 	}
 	if input.Status != nil {
 		status, err := normalizeToolStatus(*input.Status)

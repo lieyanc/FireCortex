@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/lieyanc/FireCortex/backend/internal/pkg/mcpauth"
 	"github.com/lieyanc/FireCortex/backend/internal/pkg/secretbox"
 	sharedsecurity "github.com/lieyanc/FireCortex/backend/internal/shared/security"
 )
@@ -269,63 +270,68 @@ type Config struct {
 	HTTPShutdownTimeoutSeconds   int
 	JWTSecret                    string
 	MCPUserContextSecret         string
-	DataEncryptionKey            string
-	DataEncryptionKeysPrevious   []string // 轮换前的旧主密钥，只用于解密
-	SSRFProtectionEnabled        bool
-	SSRFAllowedHosts             string
-	SSRFAllowedCIDRs             string
-	DatabaseDriver               string
-	PostgresDSN                  string
-	PostgresMaxOpenConns         int
-	PostgresMaxIdleConns         int
-	PostgresConnMaxLifetimeMin   int
-	PostgresConnMaxIdleTimeMin   int
-	SQLitePath                   string
-	SQLiteDSN                    string
-	SQLiteMaxOpenConns           int
-	SQLiteBusyTimeoutMS          int
-	SQLiteCacheSizeKB            int
-	SQLiteMmapSizeBytes          int64
-	SQLiteSynchronous            string
-	SQLiteTempStore              string
-	CacheDriver                  string
-	RedisAddr                    string
-	RedisUsername                string
-	RedisPassword                string
-	RedisDB                      int
-	RedisTLSEnabled              bool
-	RedisTLSInsecureSkipVerify   bool
-	StorageBackend               string
-	StorageRootDir               string
-	StorageS3Endpoint            string
-	StorageS3Region              string
-	StorageS3Bucket              string
-	StorageS3Prefix              string
-	StorageS3AccessKeyID         string
-	StorageS3SecretAccessKey     string
-	StorageS3ForcePathStyle      bool
-	AdminUsername                string
-	AdminDisplayName             string
-	GeoIPProvider                string
-	GeoIPBaseURL                 string
-	GeoIPToken                   string
-	GeoIPTimeoutMS               int
-	GeoIPDatabaseURL             string
-	GeoIPDatabasePath            string
-	GeoIPDatabaseMaxBytes        int64
-	GeoIPRefreshIntervalHours    int
-	SMTPHost                     string
-	SMTPPort                     int
-	SMTPUsername                 string
-	SMTPPassword                 string
-	SMTPFrom                     string
-	TurnstileSiteverifyURL       string
-	OTelEnabled                  *bool
-	OTelExporterOTLPEndpoint     string
-	OTelExporterOTLPHeaders      string
-	OTelExporterOTLPInsecure     bool
-	OTelExporterOTLPProtocol     string
-	OTelSamplingRate             float64
+
+	// MCP signed_jwt 用户身份断言配置（Ed25519 私钥与短时 TTL）。
+	MCPUserAssertionEd25519PrivateKey string
+	MCPUserAssertionTTLSeconds        int
+
+	DataEncryptionKey          string
+	DataEncryptionKeysPrevious []string // 轮换前的旧主密钥，只用于解密
+	SSRFProtectionEnabled      bool
+	SSRFAllowedHosts           string
+	SSRFAllowedCIDRs           string
+	DatabaseDriver             string
+	PostgresDSN                string
+	PostgresMaxOpenConns       int
+	PostgresMaxIdleConns       int
+	PostgresConnMaxLifetimeMin int
+	PostgresConnMaxIdleTimeMin int
+	SQLitePath                 string
+	SQLiteDSN                  string
+	SQLiteMaxOpenConns         int
+	SQLiteBusyTimeoutMS        int
+	SQLiteCacheSizeKB          int
+	SQLiteMmapSizeBytes        int64
+	SQLiteSynchronous          string
+	SQLiteTempStore            string
+	CacheDriver                string
+	RedisAddr                  string
+	RedisUsername              string
+	RedisPassword              string
+	RedisDB                    int
+	RedisTLSEnabled            bool
+	RedisTLSInsecureSkipVerify bool
+	StorageBackend             string
+	StorageRootDir             string
+	StorageS3Endpoint          string
+	StorageS3Region            string
+	StorageS3Bucket            string
+	StorageS3Prefix            string
+	StorageS3AccessKeyID       string
+	StorageS3SecretAccessKey   string
+	StorageS3ForcePathStyle    bool
+	AdminUsername              string
+	AdminDisplayName           string
+	GeoIPProvider              string
+	GeoIPBaseURL               string
+	GeoIPToken                 string
+	GeoIPTimeoutMS             int
+	GeoIPDatabaseURL           string
+	GeoIPDatabasePath          string
+	GeoIPDatabaseMaxBytes      int64
+	GeoIPRefreshIntervalHours  int
+	SMTPHost                   string
+	SMTPPort                   int
+	SMTPUsername               string
+	SMTPPassword               string
+	SMTPFrom                   string
+	TurnstileSiteverifyURL     string
+	OTelEnabled                *bool
+	OTelExporterOTLPEndpoint   string
+	OTelExporterOTLPHeaders    string
+	OTelExporterOTLPInsecure   bool
+	OTelExporterOTLPProtocol   string
+	OTelSamplingRate           float64
 	// 自更新（OTA）：后台检查开关、通道与下载源，手动检查不受 UpdateEnabled 限制
 	UpdateEnabled              bool
 	UpdateChannel              string
@@ -577,6 +583,10 @@ func buildConfig(path string, fc fileConfig) Config {
 		HTTPShutdownTimeoutSeconds:   envOrInt("HTTP_SHUTDOWN_TIMEOUT_SECONDS", fc.Server.ShutdownTimeoutSeconds, def.Server.ShutdownTimeoutSeconds),
 		JWTSecret:                    envOr("JWT_SECRET", fc.Security.JWTSecret, defaultJWTSecret),
 		MCPUserContextSecret:         envOr("MCP_USER_CONTEXT_SECRET", fc.Security.MCPUserContextSecret, def.Security.MCPUserContextSecret),
+
+		MCPUserAssertionEd25519PrivateKey: envOr("MCP_USER_ASSERTION_ED25519_PRIVATE_KEY", fc.Security.MCPUserAssertionEd25519PrivateKey, def.Security.MCPUserAssertionEd25519PrivateKey),
+		MCPUserAssertionTTLSeconds:        envOrInt("MCP_USER_ASSERTION_TTL_SECONDS", fc.Security.MCPUserAssertionTTLSeconds, def.Security.MCPUserAssertionTTLSeconds),
+
 		DataEncryptionKeysPrevious:   envOrList("DATA_ENCRYPTION_KEYS_PREVIOUS", fc.Security.DataEncryptionKeysPrevious),
 		DataEncryptionKey:            envOr("DATA_ENCRYPTION_KEY", fc.Security.DataEncryptionKey, defaultDataEncryptionKey),
 		SSRFProtectionEnabled:        envOrBool("SSRF_PROTECTION_ENABLED", fc.Security.SSRFProtectionEnabled),
@@ -830,6 +840,12 @@ func (c Config) Validate() error {
 	}
 	if _, err := c.Keyring(); err != nil {
 		return fmt.Errorf("invalid config: DATA_ENCRYPTION_KEY: %w", err)
+	}
+	if err := mcpauth.ValidateEd25519PrivateKey(c.MCPUserAssertionEd25519PrivateKey); err != nil {
+		return fmt.Errorf("invalid config: MCP_USER_ASSERTION_ED25519_PRIVATE_KEY: %w", err)
+	}
+	if c.MCPUserAssertionTTLSeconds < 0 || c.MCPUserAssertionTTLSeconds > 3600 {
+		return fmt.Errorf("invalid config: MCP_USER_ASSERTION_TTL_SECONDS must be between 0 and 3600 (got %d)", c.MCPUserAssertionTTLSeconds)
 	}
 	if env != "prod" {
 		return nil

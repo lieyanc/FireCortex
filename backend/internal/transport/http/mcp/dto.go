@@ -7,6 +7,10 @@ type ServerResponse struct {
 	Name                                 string     `json:"name"`
 	BaseURL                              string     `json:"baseURL"`
 	HeadersJSON                          string     `json:"headersJSON"`
+	UserAssertionMode                    string     `json:"userAssertionMode" enums:"none,signed_jwt"`
+	UserAssertionAudience                string     `json:"userAssertionAudience"`
+	UserAssertionProviderSlugs           []string   `json:"userAssertionProviderSlugs"`
+	RequestTimeoutMS                     int        `json:"requestTimeoutMS"`
 	Status                               string     `json:"status"`
 	SortOrder                            int        `json:"sortOrder"`
 	ToolCount                            int        `json:"toolCount"`
@@ -31,6 +35,7 @@ type ToolResponse struct {
 	AttachmentEncoding       string    `json:"attachmentEncoding" enums:",base64,data_url"`
 	AttachmentPromptArgument string    `json:"attachmentPromptArgument"`
 	PriceNanousd             int64     `json:"priceNanousd"`
+	RequiresApproval         bool      `json:"requiresApproval"`
 	Status                   string    `json:"status"`
 	SortOrder                int       `json:"sortOrder"`
 	CreatedAt                time.Time `json:"createdAt"`
@@ -38,11 +43,15 @@ type ToolResponse struct {
 }
 
 type CreateServerRequest struct {
-	Name        string `json:"name"`
-	BaseURL     string `json:"baseURL"`
-	AuthToken   string `json:"authToken,omitempty"`
-	HeadersJSON string `json:"headersJSON,omitempty"`
-	Status      string `json:"status,omitempty"`
+	Name                       string    `json:"name"`
+	BaseURL                    string    `json:"baseURL"`
+	AuthToken                  string    `json:"authToken,omitempty"`
+	HeadersJSON                string    `json:"headersJSON,omitempty"`
+	Status                     string    `json:"status,omitempty"`
+	UserAssertionMode          *string   `json:"userAssertionMode,omitempty" enums:"none,signed_jwt"`
+	UserAssertionAudience      *string   `json:"userAssertionAudience,omitempty"`
+	UserAssertionProviderSlugs *[]string `json:"userAssertionProviderSlugs,omitempty"`
+	RequestTimeoutMS           *int      `json:"requestTimeoutMS,omitempty" minimum:"0" maximum:"600000"`
 }
 
 type UpdateToolRequest struct {
@@ -53,8 +62,24 @@ type UpdateToolRequest struct {
 	AttachmentEncoding       *string `json:"attachmentEncoding,omitempty" enums:"base64,data_url"`
 	AttachmentPromptArgument *string `json:"attachmentPromptArgument,omitempty"`
 	// PriceNanousd 单次调用价格（nano USD），0 表示不单独计费。
-	PriceNanousd *int64  `json:"priceNanousd,omitempty" minimum:"0"`
-	Status       *string `json:"status,omitempty"`
+	PriceNanousd     *int64  `json:"priceNanousd,omitempty" minimum:"0"`
+	RequiresApproval *bool   `json:"requiresApproval,omitempty"`
+	Status           *string `json:"status,omitempty"`
+}
+
+// JWKResponse 表示 RFC 7517 / RFC 8037 Ed25519 公钥条目。
+type JWKResponse struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	Use string `json:"use,omitempty"`
+	Alg string `json:"alg,omitempty"`
+	Kid string `json:"kid,omitempty"`
+	X   string `json:"x"`
+}
+
+// JWKSResponse 表示 RFC 7517 公钥集合响应。
+type JWKSResponse struct {
+	Keys []JWKResponse `json:"keys"`
 }
 
 type UpdateServerToolsStatusRequest struct {

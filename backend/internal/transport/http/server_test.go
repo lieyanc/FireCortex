@@ -11,7 +11,9 @@ import (
 	"testing/fstest"
 
 	"github.com/gin-gonic/gin"
+	appmcp "github.com/lieyanc/FireCortex/backend/internal/application/mcp"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
+	mcphttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/mcp"
 	uicomponenthttp "github.com/lieyanc/FireCortex/backend/internal/transport/http/uicomponent"
 )
 
@@ -278,6 +280,25 @@ func TestAdminRoutesRegisteredWhenUIComponentIsOnlyAdminModule(t *testing.T) {
 	for key, registered := range want {
 		if !registered {
 			t.Fatalf("expected admin route %s to be registered", key)
+		}
+	}
+}
+
+func TestPublicMCPJWKSRoutesRegisteredWithoutAuth(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	runtimeCfg := config.NewRuntime(config.Config{AppName: "test", JWTSecret: "test-jwt-secret-value"})
+	mcpService := appmcp.NewServiceWithRuntime(runtimeCfg, nil, nil)
+	modules := Modules{MCP: mcphttp.NewModule(mcphttp.NewHandler(mcpService))}
+	engine, err := NewEngine(runtimeCfg, nil, modules, nil, nil)
+	if err != nil {
+		t.Fatalf("create engine: %v", err)
+	}
+
+	for _, path := range []string{"/api/v1/mcp/jwks.json", "/api/v1/.well-known/mcp-jwks.json"} {
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != `{"keys":[]}` {
+			t.Fatalf("GET %s: status=%d body=%q, want 200 {\"keys\":[]}", path, rec.Code, rec.Body.String())
 		}
 	}
 }

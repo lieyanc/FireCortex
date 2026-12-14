@@ -23,14 +23,22 @@ type selectedToolRuntime struct {
 	attachmentProcessor *selectedAttachmentProcessor
 }
 
+// mcpUserAssertionConfig 保存单 MCP 服务快照的用户身份断言配置。
+type mcpUserAssertionConfig struct {
+	Mode          string
+	Audience      string
+	ProviderSlugs []string
+}
+
 // mcpToolCallBinding 绑定模型侧工具名对应的 MCP 调用配置与计量元数据。
 // 服务器归属与价格在解析选中工具时快照，保证同名工具跨服务器可区分、计费按调用时价格结算。
 type mcpToolCallBinding struct {
-	Config       mcp.CallConfig
-	ServerID     uint
-	ServerName   string
-	ToolName     string
-	PriceNanousd int64
+	Config        mcp.CallConfig
+	ServerID      uint
+	ServerName    string
+	ToolName      string
+	PriceNanousd  int64
+	UserAssertion mcpUserAssertionConfig
 }
 
 type selectedAttachmentProcessor struct {
@@ -141,6 +149,7 @@ func (s *Service) resolveSelectedToolRuntime(ctx context.Context, toolIDs []uint
 			continue
 		}
 		headers := parseMCPHeaders(server.HeadersJSON)
+		timeoutMS := resolveMCPToolTimeoutMS(server.RequestTimeoutMS, cfg.MCPToolTimeoutSeconds)
 		result.definitions = append(result.definitions, llm.ToolDefinition{
 			Name:        modelName,
 			Description: strings.TrimSpace(tool.Description),
@@ -152,13 +161,18 @@ func (s *Service) resolveSelectedToolRuntime(ctx context.Context, toolIDs []uint
 			Config: mcp.CallConfig{
 				BaseURL:   server.BaseURL,
 				AuthToken: token,
-				TimeoutMS: cfg.MCPToolTimeoutSeconds * 1000,
+				TimeoutMS: timeoutMS,
 				Headers:   headers,
 			},
 			ServerID:     server.ID,
 			ServerName:   server.Name,
 			ToolName:     tool.Name,
 			PriceNanousd: tool.PriceNanousd,
+			UserAssertion: mcpUserAssertionConfig{
+				Mode:          strings.TrimSpace(server.UserAssertionMode),
+				Audience:      strings.TrimSpace(server.UserAssertionAudience),
+				ProviderSlugs: append([]string(nil), server.UserAssertionProviderSlugs...),
+			},
 		}
 		if isAttachmentProcessor {
 			if bindErr := result.bindAttachmentProcessor(selectedAttachmentProcessor{
@@ -264,6 +278,16 @@ func parseMCPHeaders(raw string) map[string]string {
 		result[headerKey] = strings.TrimSpace(item)
 	}
 	return result
+}
+
+func resolveMCPToolTimeoutMS(serverTimeoutMS int, globalTimeoutSeconds int) int {
+	if serverTimeoutMS > 0 {
+		return serverTimeoutMS
+	}
+	if globalTimeoutSeconds > 0 {
+		return globalTimeoutSeconds * 1000
+	}
+	return 0
 }
 
 // openMCPAuthToken 解密 MCP 服务的认证令牌；未配置令牌时不需要主密钥。

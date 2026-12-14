@@ -26,6 +26,7 @@ import (
 	domainmemory "github.com/lieyanc/FireCortex/backend/internal/domain/memory"
 	domainskill "github.com/lieyanc/FireCortex/backend/internal/domain/skill"
 	domainuicomponent "github.com/lieyanc/FireCortex/backend/internal/domain/uicomponent"
+	domainuser "github.com/lieyanc/FireCortex/backend/internal/domain/user"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
 	"github.com/lieyanc/FireCortex/backend/internal/ports/llm"
 	"github.com/lieyanc/FireCortex/backend/internal/ports/mcp"
@@ -88,6 +89,13 @@ type mcpToolCaller interface {
 	CallTool(ctx context.Context, cfg mcp.CallConfig, input mcp.CallInput) (string, error)
 }
 
+// mcpUserAssertionLookup 仅在 MCP 服务启用 signed_jwt 用户身份断言时按需查询用户角色与外部身份绑定。
+type mcpUserAssertionLookup interface {
+	GetByID(ctx context.Context, userID uint) (*domainuser.User, error)
+	ListIdentityProviders(ctx context.Context, includeDisabled bool) ([]domainuser.IdentityProvider, error)
+	ListUserIdentitiesByUserIDs(ctx context.Context, userIDs []uint) (map[uint][]domainuser.UserIdentity, error)
+}
+
 type auditWriter interface {
 	Write(ctx context.Context, input appaudit.WriteInput)
 }
@@ -132,6 +140,7 @@ type Service struct {
 	routeResolver   routeResolver
 	memoryRecorder  memoryRecorder
 	mcpRepo         mcpToolResolver
+	mcpUserLookup   mcpUserAssertionLookup
 	llmClient       llmGateway
 	mediaDownloader generatedMediaDownloader
 	// untrustedMediaDownloader 下载用户自带 Key 端点返回的制品：始终只允许公网目标，端点不放宽出站策略。
@@ -389,4 +398,9 @@ func (s *Service) SetObjectStoreProvider(provider appstorage.Provider) {
 // SetMCPRepository 注入会话运行所需的 MCP 工具查询能力。
 func (s *Service) SetMCPRepository(repo mcpToolResolver) {
 	s.mcpRepo = repo
+}
+
+// SetMCPUserAssertionLookup 注入 MCP signed_jwt 用户身份断言所需的用户与外部身份查询能力。
+func (s *Service) SetMCPUserAssertionLookup(lookup mcpUserAssertionLookup) {
+	s.mcpUserLookup = lookup
 }

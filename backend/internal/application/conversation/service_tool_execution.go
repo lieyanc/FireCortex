@@ -152,6 +152,7 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 			ToolName:       row.ToolName,
 			ArgumentsJSON:  row.InputJSON,
 			MCPConfig:      &binding.Config,
+			UserAssertion:  &binding.UserAssertion,
 		})
 		row.LatencyMS = time.Since(toolStartedAt).Milliseconds()
 		if row.LatencyMS < 0 {

@@ -16,6 +16,7 @@ import (
 
 	platformtracing "github.com/lieyanc/FireCortex/backend/internal/infra/observability/tracing"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/outboundhttp"
+	"github.com/lieyanc/FireCortex/backend/internal/pkg/mcpauth"
 	portmcp "github.com/lieyanc/FireCortex/backend/internal/ports/mcp"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/security"
 )
@@ -59,11 +60,12 @@ func newMCPHTTPClient(policy security.OutboundPolicy, redirectPolicy security.Ou
 
 // ListTools 读取 MCP 服务暴露的工具列表。
 func (c *Client) ListTools(ctx context.Context, cfg CallConfig) ([]Tool, error) {
-	session, err := c.initialize(ctx, cfg)
+	syncCfg := stripUserAssertionHeader(cfg)
+	session, err := c.initialize(ctx, syncCfg)
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.rpc(ctx, cfg, session, "tools/list", map[string]any{}, false)
+	result, err := c.rpc(ctx, syncCfg, session, "tools/list", map[string]any{}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +88,7 @@ func (c *Client) CallTool(ctx context.Context, cfg CallConfig, input CallInput) 
 	if err != nil {
 		return "", err
 	}
-	session, err := c.initialize(ctx, cfg)
+	session, err := c.initialize(ctx, stripUserAssertionHeader(cfg))
 	if err != nil {
 		return "", err
 	}
@@ -104,6 +106,31 @@ func (c *Client) CallTool(ctx context.Context, cfg CallConfig, input CallInput) 
 		return "", err
 	}
 	return normalizeToolCallResult(result)
+}
+
+func stripUserAssertionHeader(cfg CallConfig) CallConfig {
+	if len(cfg.Headers) == 0 {
+		return cfg
+	}
+	hasAssertion := false
+	for key := range cfg.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			hasAssertion = true
+			break
+		}
+	}
+	if !hasAssertion {
+		return cfg
+	}
+	filtered := make(map[string]string, len(cfg.Headers)-1)
+	for key, value := range cfg.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			continue
+		}
+		filtered[key] = value
+	}
+	cfg.Headers = filtered
+	return cfg
 }
 
 func (c *Client) initialize(ctx context.Context, cfg CallConfig) (string, error) {

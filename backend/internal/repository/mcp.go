@@ -8,21 +8,29 @@ import (
 
 // CreateMCPServerInput 定义创建 MCP 服务字段。
 type CreateMCPServerInput struct {
-	Name         string
-	BaseURL      string
-	AuthTokenEnc string
-	HeadersJSON  string
-	Status       string
+	Name                       string
+	BaseURL                    string
+	AuthTokenEnc               string
+	HeadersJSON                string
+	UserAssertionMode          string
+	UserAssertionAudience      string
+	UserAssertionProviderSlugs []string
+	RequestTimeoutMS           int
+	Status                     string
 }
 
 // UpdateMCPServerInput 定义更新 MCP 服务字段。
 type UpdateMCPServerInput struct {
-	Name         *string
-	BaseURL      *string
-	AuthTokenEnc *string
-	HeadersJSON  *string
-	Status       *string
-	LastError    *string
+	Name                       *string
+	BaseURL                    *string
+	AuthTokenEnc               *string
+	HeadersJSON                *string
+	UserAssertionMode          *string
+	UserAssertionAudience      *string
+	UserAssertionProviderSlugs *[]string
+	RequestTimeoutMS           *int
+	Status                     *string
+	LastError                  *string
 }
 
 // UpdateMCPToolInput 定义更新 MCP 工具字段。
@@ -34,8 +42,9 @@ type UpdateMCPToolInput struct {
 	AttachmentEncoding       *string
 	AttachmentPromptArgument *string
 	// PriceNanousd 更新单次调用价格（nano USD），0 表示不单独计费。
-	PriceNanousd *int64
-	Status       *string
+	PriceNanousd     *int64
+	RequiresApproval *bool
+	Status           *string
 }
 
 type ReorderMCPServerInput struct {

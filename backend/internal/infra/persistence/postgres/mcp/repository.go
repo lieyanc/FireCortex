@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -39,13 +40,21 @@ func (r *Repo) CreateServer(ctx context.Context, input repository.CreateMCPServe
 			Scan(&maxSortOrder).Error; err != nil {
 			return err
 		}
+		userAssertionMode := strings.TrimSpace(input.UserAssertionMode)
+		if userAssertionMode == "" {
+			userAssertionMode = domainmcp.UserAssertionModeNone
+		}
 		item := models.MCPServer{
-			Name:         input.Name,
-			BaseURL:      input.BaseURL,
-			AuthTokenEnc: input.AuthTokenEnc,
-			HeadersJSON:  input.HeadersJSON,
-			Status:       input.Status,
-			SortOrder:    maxSortOrder + 100,
+			Name:                           input.Name,
+			BaseURL:                        input.BaseURL,
+			AuthTokenEnc:                   input.AuthTokenEnc,
+			HeadersJSON:                    input.HeadersJSON,
+			UserAssertionMode:              userAssertionMode,
+			UserAssertionAudience:          strings.TrimSpace(input.UserAssertionAudience),
+			UserAssertionProviderSlugsJSON: marshalProviderSlugsJSON(input.UserAssertionProviderSlugs),
+			RequestTimeoutMS:               input.RequestTimeoutMS,
+			Status:                         input.Status,
+			SortOrder:                      maxSortOrder + 100,
 		}
 		if err := tx.Create(&item).Error; err != nil {
 			return err
@@ -71,6 +80,22 @@ func (r *Repo) UpdateServer(ctx context.Context, serverID uint, input repository
 	}
 	if input.HeadersJSON != nil {
 		updates["headers_json"] = *input.HeadersJSON
+	}
+	if input.UserAssertionMode != nil {
+		mode := strings.TrimSpace(*input.UserAssertionMode)
+		if mode == "" {
+			mode = domainmcp.UserAssertionModeNone
+		}
+		updates["user_assertion_mode"] = mode
+	}
+	if input.UserAssertionAudience != nil {
+		updates["user_assertion_audience"] = strings.TrimSpace(*input.UserAssertionAudience)
+	}
+	if input.UserAssertionProviderSlugs != nil {
+		updates["user_assertion_provider_slugs_json"] = marshalProviderSlugsJSON(*input.UserAssertionProviderSlugs)
+	}
+	if input.RequestTimeoutMS != nil {
+		updates["request_timeout_ms"] = *input.RequestTimeoutMS
 	}
 	if input.Status != nil {
 		updates["status"] = *input.Status
@@ -210,6 +235,7 @@ func (r *Repo) ReplaceServerTools(ctx context.Context, serverID uint, tools []do
 				AttachmentArgument:       strings.TrimSpace(tool.AttachmentArgument),
 				AttachmentEncoding:       strings.TrimSpace(tool.AttachmentEncoding),
 				AttachmentPromptArgument: strings.TrimSpace(tool.AttachmentPromptArgument),
+				RequiresApproval:         tool.RequiresApproval,
 				Status:                   tool.Status,
 				SortOrder:                maxSortOrder + (index+1)*100,
 			})
@@ -358,6 +384,9 @@ func (r *Repo) UpdateTool(ctx context.Context, toolID uint, input repository.Upd
 		if input.PriceNanousd != nil && *input.PriceNanousd != row.PriceNanousd {
 			updates["price_nanousd"] = *input.PriceNanousd
 		}
+		if input.RequiresApproval != nil && *input.RequiresApproval != row.RequiresApproval {
+			updates["requires_approval"] = *input.RequiresApproval
+		}
 		if input.Status != nil && *input.Status != row.Status {
 			updates["status"] = *input.Status
 		}
@@ -484,20 +513,28 @@ func (r *Repo) ReorderServersWithTools(ctx context.Context, order []repository.R
 }
 
 func toDomainServer(row models.MCPServer) domainmcp.Server {
+	userAssertionMode := strings.TrimSpace(row.UserAssertionMode)
+	if userAssertionMode == "" {
+		userAssertionMode = domainmcp.UserAssertionModeNone
+	}
 	return domainmcp.Server{
-		ID:              row.ID,
-		Name:            row.Name,
-		BaseURL:         row.BaseURL,
-		AuthTokenEnc:    row.AuthTokenEnc,
-		HeadersJSON:     row.HeadersJSON,
-		Status:          row.Status,
-		SortOrder:       row.SortOrder,
-		ToolCount:       row.ToolCount,
-		ActiveToolCount: 0,
-		LastSyncedAt:    row.LastSyncedAt,
-		LastError:       row.LastError,
-		CreatedAt:       row.CreatedAt,
-		UpdatedAt:       row.UpdatedAt,
+		ID:                         row.ID,
+		Name:                       row.Name,
+		BaseURL:                    row.BaseURL,
+		AuthTokenEnc:               row.AuthTokenEnc,
+		HeadersJSON:                row.HeadersJSON,
+		UserAssertionMode:          userAssertionMode,
+		UserAssertionAudience:      strings.TrimSpace(row.UserAssertionAudience),
+		UserAssertionProviderSlugs: parseProviderSlugsJSON(row.UserAssertionProviderSlugsJSON),
+		RequestTimeoutMS:           row.RequestTimeoutMS,
+		Status:                     row.Status,
+		SortOrder:                  row.SortOrder,
+		ToolCount:                  row.ToolCount,
+		ActiveToolCount:            0,
+		LastSyncedAt:               row.LastSyncedAt,
+		LastError:                  row.LastError,
+		CreatedAt:                  row.CreatedAt,
+		UpdatedAt:                  row.UpdatedAt,
 	}
 }
 
@@ -514,9 +551,62 @@ func toDomainTool(row models.MCPTool) domainmcp.Tool {
 		AttachmentEncoding:       row.AttachmentEncoding,
 		AttachmentPromptArgument: row.AttachmentPromptArgument,
 		PriceNanousd:             row.PriceNanousd,
+		RequiresApproval:         row.RequiresApproval,
 		Status:                   row.Status,
 		SortOrder:                row.SortOrder,
 		CreatedAt:                row.CreatedAt,
 		UpdatedAt:                row.UpdatedAt,
 	}
+}
+
+func marshalProviderSlugsJSON(slugs []string) string {
+	if len(slugs) == 0 {
+		return "[]"
+	}
+	normalized := make([]string, 0, len(slugs))
+	seen := make(map[string]struct{}, len(slugs))
+	for _, item := range slugs {
+		value := strings.ToLower(strings.TrimSpace(item))
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		normalized = append(normalized, value)
+	}
+	if len(normalized) == 0 {
+		return "[]"
+	}
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return "[]"
+	}
+	return string(encoded)
+}
+
+func parseProviderSlugsJSON(raw string) []string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return []string{}
+	}
+	var parsed []string
+	if err := json.Unmarshal([]byte(value), &parsed); err != nil {
+		return []string{}
+	}
+	result := make([]string, 0, len(parsed))
+	seen := make(map[string]struct{}, len(parsed))
+	for _, item := range parsed {
+		slug := strings.ToLower(strings.TrimSpace(item))
+		if slug == "" {
+			continue
+		}
+		if _, exists := seen[slug]; exists {
+			continue
+		}
+		seen[slug] = struct{}{}
+		result = append(result, slug)
+	}
+	return result
 }

@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lieyanc/FireCortex/backend/internal/pkg/mcpauth"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/security"
 )
 
@@ -256,5 +258,86 @@ data: {"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"memory.list","descript
 	}
 	if parsed.Tools[0].Description != toolDescription {
 		t.Fatalf("unexpected tool description length: got %d want %d", len(parsed.Tools[0].Description), len(toolDescription))
+	}
+}
+
+func TestClientAttachesUserAssertionHeaderOnlyOnToolsCall(t *testing.T) {
+	receivedAssertionByMethod := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		receivedAssertionByMethod[req.Method] = r.Header.Get(mcpauth.AssertionHeaderName)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "session_1")
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"tools": []any{}}})
+		case "tools/call":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"content": []map[string]string{{"type": "text", "text": "ok"}}}})
+		default:
+			t.Fatalf("unexpected method %s", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(security.OutboundPolicy{})
+	cfg := CallConfig{
+		BaseURL: server.URL,
+		Headers: map[string]string{
+			"X-Static":                  "keep",
+			mcpauth.AssertionHeaderName: "signed-jwt-token",
+		},
+	}
+
+	if _, err := client.ListTools(context.Background(), cfg); err != nil {
+		t.Fatalf("ListTools failed: %v", err)
+	}
+	if receivedAssertionByMethod["initialize"] != "" || receivedAssertionByMethod["notifications/initialized"] != "" || receivedAssertionByMethod["tools/list"] != "" {
+		t.Fatalf("user assertion header must never be sent on tools/list sync: %#v", receivedAssertionByMethod)
+	}
+
+	receivedAssertionByMethod = map[string]string{}
+	if _, err := client.CallTool(context.Background(), cfg, CallInput{ToolName: "demo", ArgumentsJSON: `{}`}); err != nil {
+		t.Fatalf("CallTool failed: %v", err)
+	}
+	if receivedAssertionByMethod["initialize"] != "" || receivedAssertionByMethod["notifications/initialized"] != "" {
+		t.Fatalf("user assertion header must not be sent on initialize handshake: %#v", receivedAssertionByMethod)
+	}
+	if receivedAssertionByMethod["tools/call"] != "signed-jwt-token" {
+		t.Fatalf("expected user assertion header on tools/call, got %#v", receivedAssertionByMethod)
+	}
+}
+
+func TestClientHonorsPerServerRequestTimeoutMS(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewClient(security.OutboundPolicy{})
+	start := time.Now()
+	_, err := client.ListTools(context.Background(), CallConfig{
+		BaseURL:   server.URL,
+		TimeoutMS: 80,
+	})
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if elapsed > 400*time.Millisecond {
+		t.Fatalf("expected timeout around 80ms, took %v", elapsed)
 	}
 }

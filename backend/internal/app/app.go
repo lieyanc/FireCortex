@@ -478,6 +478,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	conversationService.SetAuditWriter(auditService)
 	conversationService.SetObjectStoreProvider(objectStoreProvider)
 	conversationService.SetMCPRepository(mcpRepo)
+	conversationService.SetMCPUserAssertionLookup(userRepo)
 	contentModerationRepo := contentmoderationrepo.NewRepo(db)
 	contentModerationService := appcontentmoderation.NewService(settingsRepo, contentModerationRepo, keyring, log)
 	moderationClient := moderationclient.New(trustedOutboundPolicy)

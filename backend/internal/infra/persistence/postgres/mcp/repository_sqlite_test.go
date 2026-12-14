@@ -501,6 +501,87 @@ func TestReorderServersWithToolsSQLitePersistsServerOrder(t *testing.T) {
 	}
 }
 
+func TestServerAssertionFieldsAndToolRequiresApprovalPersistenceSQLite(t *testing.T) {
+	db := openMCPSQLiteTestDB(t)
+	ctx := context.Background()
+	repo := NewRepo(db)
+
+	created, err := repo.CreateServer(ctx, repository.CreateMCPServerInput{
+		Name:                       "campus-mcp",
+		BaseURL:                    "https://campus-mcp.internal/mcp",
+		HeadersJSON:                "{}",
+		UserAssertionMode:          domainmcp.UserAssertionModeSignedJWT,
+		UserAssertionAudience:      "https://campus-mcp.internal",
+		UserAssertionProviderSlugs: []string{"campus-oidc", "CAMPUS-OIDC", "library-oauth"},
+		RequestTimeoutMS:           45000,
+		Status:                     "active",
+	})
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+	if created.UserAssertionMode != domainmcp.UserAssertionModeSignedJWT ||
+		created.UserAssertionAudience != "https://campus-mcp.internal" ||
+		created.RequestTimeoutMS != 45000 ||
+		!reflect.DeepEqual(created.UserAssertionProviderSlugs, []string{"campus-oidc", "library-oauth"}) {
+		t.Fatalf("unexpected created server: %#v", created)
+	}
+
+	modeNone := domainmcp.UserAssertionModeNone
+	emptyAud := ""
+	emptySlugs := []string{}
+	timeoutZero := 0
+	updated, err := repo.UpdateServer(ctx, created.ID, repository.UpdateMCPServerInput{
+		UserAssertionMode:          &modeNone,
+		UserAssertionAudience:      &emptyAud,
+		UserAssertionProviderSlugs: &emptySlugs,
+		RequestTimeoutMS:           &timeoutZero,
+	})
+	if err != nil {
+		t.Fatalf("UpdateServer: %v", err)
+	}
+	if updated.UserAssertionMode != domainmcp.UserAssertionModeNone ||
+		updated.UserAssertionAudience != "" ||
+		updated.RequestTimeoutMS != 0 ||
+		len(updated.UserAssertionProviderSlugs) != 0 {
+		t.Fatalf("unexpected updated server: %#v", updated)
+	}
+
+	if err := repo.ReplaceServerTools(ctx, created.ID, []domainmcp.Tool{
+		{Name: "submit_form", DisplayName: "Submit Form", InputSchemaJSON: "{}", Status: "active"},
+	}, false); err != nil {
+		t.Fatalf("ReplaceServerTools: %v", err)
+	}
+	tools, err := repo.ListTools(ctx, created.ID, false)
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("ListTools: %#v err=%v", tools, err)
+	}
+	if tools[0].RequiresApproval {
+		t.Fatal("new tool must default RequiresApproval to false")
+	}
+
+	requireApproval := true
+	updatedTool, err := repo.UpdateTool(ctx, tools[0].ID, repository.UpdateMCPToolInput{
+		RequiresApproval: &requireApproval,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTool: %v", err)
+	}
+	if !updatedTool.RequiresApproval {
+		t.Fatal("expected RequiresApproval to persist as true")
+	}
+
+	// Re-syncing tools from remote must preserve admin-configured RequiresApproval.
+	if err := repo.ReplaceServerTools(ctx, created.ID, []domainmcp.Tool{
+		{Name: "submit_form", DisplayName: "Submit Form v2", InputSchemaJSON: `{"type":"object"}`, Status: "active"},
+	}, false); err != nil {
+		t.Fatalf("ReplaceServerTools after update: %v", err)
+	}
+	afterSync, err := repo.ListTools(ctx, created.ID, false)
+	if err != nil || len(afterSync) != 1 || !afterSync[0].RequiresApproval {
+		t.Fatalf("expected RequiresApproval to survive tool sync, got %#v err=%v", afterSync, err)
+	}
+}
+
 func openMCPSQLiteTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})

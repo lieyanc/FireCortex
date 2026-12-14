@@ -1,6 +1,9 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -357,6 +360,77 @@ func TestValidateAllowsOnlyDevAndProdEnvironment(t *testing.T) {
 	}
 }
 
+func TestLoadReadsMCPUserAssertionConfigAndEnvPriority(t *testing.T) {
+	cleanupConfigEnv(t)
+
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ed25519 key: %v", err)
+	}
+	fileSeed := base64.StdEncoding.EncodeToString(priv.Seed())
+
+	useConfigFile(t, `{
+  "security": {
+    "mcp_user_assertion_ed25519_private_key": "`+fileSeed+`",
+    "mcp_user_assertion_ttl_seconds": 90
+  }
+}`)
+
+	cfg := mustLoad(t)
+	if cfg.MCPUserAssertionEd25519PrivateKey != fileSeed {
+		t.Fatalf("expected Ed25519 key from config, got %q", cfg.MCPUserAssertionEd25519PrivateKey)
+	}
+	if cfg.MCPUserAssertionTTLSeconds != 90 {
+		t.Fatalf("expected TTL 90 from config, got %d", cfg.MCPUserAssertionTTLSeconds)
+	}
+
+	_, envPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate env ed25519 key: %v", err)
+	}
+	envSeed := base64.StdEncoding.EncodeToString(envPriv.Seed())
+	t.Setenv("MCP_USER_ASSERTION_ED25519_PRIVATE_KEY", envSeed)
+	t.Setenv("MCP_USER_ASSERTION_TTL_SECONDS", "45")
+
+	cfg = mustLoad(t)
+	if cfg.MCPUserAssertionEd25519PrivateKey != envSeed || cfg.MCPUserAssertionTTLSeconds != 45 {
+		t.Fatalf("expected env overrides, got key=%q ttl=%d", cfg.MCPUserAssertionEd25519PrivateKey, cfg.MCPUserAssertionTTLSeconds)
+	}
+}
+
+func TestValidateMCPUserAssertionConfig(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ed25519 key: %v", err)
+	}
+	validSeed := base64.StdEncoding.EncodeToString(priv.Seed())
+
+	cfg := validConfigForEnv("dev")
+	cfg.MCPUserAssertionEd25519PrivateKey = validSeed
+	cfg.MCPUserAssertionTTLSeconds = 60
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected valid MCP user assertion config, got %v", err)
+	}
+
+	invalidKey := validConfigForEnv("dev")
+	invalidKey.MCPUserAssertionEd25519PrivateKey = "invalid-ed25519-key"
+	if err := invalidKey.Validate(); err == nil {
+		t.Fatal("expected invalid Ed25519 private key to fail Validate")
+	}
+
+	negativeTTL := validConfigForEnv("dev")
+	negativeTTL.MCPUserAssertionTTLSeconds = -5
+	if err := negativeTTL.Validate(); err == nil {
+		t.Fatal("expected negative assertion TTL to fail Validate")
+	}
+
+	excessiveTTL := validConfigForEnv("dev")
+	excessiveTTL.MCPUserAssertionTTLSeconds = 3601
+	if err := excessiveTTL.Validate(); err == nil {
+		t.Fatal("expected excessive assertion TTL to fail Validate")
+	}
+}
+
 func validConfigForEnv(env string) Config {
 	return Config{
 		Env:               env,
@@ -383,6 +457,9 @@ func cleanupConfigEnv(t *testing.T) {
 		"SSRF_ALLOWED_CIDRS",
 		"POSTGRES_DSN",
 		"JWT_SECRET",
+		"MCP_USER_CONTEXT_SECRET",
+		"MCP_USER_ASSERTION_ED25519_PRIVATE_KEY",
+		"MCP_USER_ASSERTION_TTL_SECONDS",
 		"DATA_ENCRYPTION_KEY",
 		"DATA_ENCRYPTION_KEYS_PREVIOUS",
 	}
