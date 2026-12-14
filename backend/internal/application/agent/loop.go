@@ -389,12 +389,7 @@ func (s *Service) invokeAgentStepLLM(
 		if err != nil {
 			return nil, err
 		}
-		if out != nil && out.Reasoning != nil && strings.TrimSpace(out.Reasoning.Text) != "" {
-			s.emitEvent(ctx, run.RunID, domainagent.EventTypeThought, map[string]any{"delta": out.Reasoning.Text})
-		}
-		if out != nil && out.Text != "" {
-			s.emitEvent(ctx, run.RunID, domainagent.EventTypeMessageDelta, map[string]any{"delta": out.Text})
-		}
+		s.emitNonStreamLLMOutput(ctx, run.RunID, out)
 		return out, nil
 	}
 
@@ -447,12 +442,29 @@ func (s *Service) invokeAgentStepLLM(
 	flushThought()
 	flushDelta()
 	if err != nil && errors.Is(err, llm.ErrUnsupportedStream) {
-		return s.llmClient.Generate(ctx, routeConfig, input)
+		fallbackOut, fallbackErr := s.llmClient.Generate(ctx, routeConfig, input)
+		if fallbackErr != nil {
+			return nil, fallbackErr
+		}
+		s.emitNonStreamLLMOutput(ctx, run.RunID, fallbackOut)
+		return fallbackOut, nil
 	}
 	if err == nil && out != nil && out.Text == "" && fullDelta.Len() > 0 {
 		out.Text = fullDelta.String()
 	}
 	return out, err
+}
+
+func (s *Service) emitNonStreamLLMOutput(ctx context.Context, runID string, out *llm.GenerateOutput) {
+	if out == nil {
+		return
+	}
+	if out.Reasoning != nil && strings.TrimSpace(out.Reasoning.Text) != "" {
+		s.emitEvent(ctx, runID, domainagent.EventTypeThought, map[string]any{"delta": out.Reasoning.Text})
+	}
+	if out.Text != "" {
+		s.emitEvent(ctx, runID, domainagent.EventTypeMessageDelta, map[string]any{"delta": out.Text})
+	}
 }
 
 func (s *Service) updateRunProgress(ctx context.Context, runID string, stepCount int) {
@@ -476,15 +488,16 @@ func (s *Service) finalizeRunCompleted(ctx context.Context, runID string, stepCo
 	status := domainagent.RunStatusCompleted
 	persistCtx, cancel := background.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	// 先落盘并广播终态轨迹事件，再将运行状态置为终态，确保观测到终态的 SSE 订阅者一定能读到终态事件。
+	s.emitEvent(persistCtx, runID, domainagent.EventTypeCompleted, map[string]any{
+		"finalOutput": finalOutput,
+		"stepCount":   stepCount,
+	})
 	_ = s.repo.UpdateRun(persistCtx, runID, repository.AgentRunUpdate{
 		Status:      &status,
 		FinalOutput: &finalOutput,
 		StepCount:   &stepCount,
 		CompletedAt: &now,
-	})
-	s.emitEvent(persistCtx, runID, domainagent.EventTypeCompleted, map[string]any{
-		"finalOutput": finalOutput,
-		"stepCount":   stepCount,
 	})
 }
 
@@ -493,15 +506,15 @@ func (s *Service) finalizeRunFailed(ctx context.Context, runID string, stepCount
 	status := domainagent.RunStatusFailed
 	persistCtx, cancel := background.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	s.emitEvent(persistCtx, runID, domainagent.EventTypeFailed, map[string]any{
+		"error":     errMsg,
+		"stepCount": stepCount,
+	})
 	_ = s.repo.UpdateRun(persistCtx, runID, repository.AgentRunUpdate{
 		Status:       &status,
 		StepCount:    &stepCount,
 		ErrorMessage: &errMsg,
 		CompletedAt:  &now,
-	})
-	s.emitEvent(persistCtx, runID, domainagent.EventTypeFailed, map[string]any{
-		"error":     errMsg,
-		"stepCount": stepCount,
 	})
 }
 
@@ -510,15 +523,15 @@ func (s *Service) finalizeRunCanceled(ctx context.Context, runID string, stepCou
 	status := domainagent.RunStatusCanceled
 	persistCtx, cancel := background.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	s.emitEvent(persistCtx, runID, domainagent.EventTypeCanceled, map[string]any{
+		"reason":    reason,
+		"stepCount": stepCount,
+	})
 	_ = s.repo.UpdateRun(persistCtx, runID, repository.AgentRunUpdate{
 		Status:       &status,
 		StepCount:    &stepCount,
 		ErrorMessage: &reason,
 		CompletedAt:  &now,
-	})
-	s.emitEvent(persistCtx, runID, domainagent.EventTypeCanceled, map[string]any{
-		"reason":    reason,
-		"stepCount": stepCount,
 	})
 }
 

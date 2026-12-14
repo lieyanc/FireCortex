@@ -346,8 +346,20 @@ func (r *Repo) ResolveApproval(
 	var result domainagent.Approval
 	resolvedNow := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 若该待审批记录已超过 expires_at，先收敛为 expired，绝不允许过期审批被批准。
+		if expireErr := tx.Model(&models.AgentApproval{}).
+			Where("approval_id = ? AND user_id = ? AND status = ? AND expires_at IS NOT NULL AND expires_at <= ?",
+				approvalID, userID, domainagent.ApprovalStatusPending, decidedAt).
+			Updates(map[string]any{
+				"status":     domainagent.ApprovalStatusExpired,
+				"decided_at": decidedAt,
+			}).Error; expireErr != nil {
+			return dberror.Translate(expireErr)
+		}
+
 		updateRes := tx.Model(&models.AgentApproval{}).
-			Where("approval_id = ? AND user_id = ? AND status = ?", approvalID, userID, domainagent.ApprovalStatusPending).
+			Where("approval_id = ? AND user_id = ? AND status = ? AND (expires_at IS NULL OR expires_at > ?)",
+				approvalID, userID, domainagent.ApprovalStatusPending, decidedAt).
 			Updates(map[string]any{
 				"status":        status,
 				"decision_note": strings.TrimSpace(note),

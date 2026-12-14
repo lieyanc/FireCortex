@@ -215,6 +215,13 @@ func (r *fakeAgentRepo) ResolveApproval(_ context.Context, userID uint, approval
 		cp := *apr
 		return &cp, false, nil
 	}
+	if apr.ExpiresAt != nil && !apr.ExpiresAt.After(decidedAt) {
+		apr.Status = domainagent.ApprovalStatusExpired
+		t := decidedAt
+		apr.DecidedAt = &t
+		cp := *apr
+		return &cp, false, nil
+	}
 	apr.Status = status
 	apr.DecisionNote = note
 	apr.DecidedBy = decidedBy
@@ -817,5 +824,199 @@ func TestCancelRunPropagatesToActiveShellExec(t *testing.T) {
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(lastEvent.PayloadJSON), &payload); err != nil {
 		t.Fatalf("invalid canceled payload json: %v", err)
+	}
+}
+
+type raceInjectingRepo struct {
+	*fakeAgentRepo
+	mu                     sync.Mutex
+	updateRunSawTerminal   bool
+	injectedOnFirstList    bool
+	runIDToInjectCompleted string
+}
+
+func (r *raceInjectingRepo) UpdateRun(ctx context.Context, runID string, update repository.AgentRunUpdate) error {
+	if update.Status != nil && domainagent.IsTerminalRunStatus(*update.Status) {
+		events, _ := r.fakeAgentRepo.ListTrajectoryEvents(ctx, runID, 0, 0)
+		r.mu.Lock()
+		r.updateRunSawTerminal = trajectoryHasTerminalEvent(events)
+		r.mu.Unlock()
+	}
+	return r.fakeAgentRepo.UpdateRun(ctx, runID, update)
+}
+
+func (r *raceInjectingRepo) ListTrajectoryEvents(ctx context.Context, runID string, afterSeq int64, limit int) ([]domainagent.TrajectoryEvent, error) {
+	events, err := r.fakeAgentRepo.ListTrajectoryEvents(ctx, runID, afterSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	shouldInject := !r.injectedOnFirstList && r.runIDToInjectCompleted != "" && runID == r.runIDToInjectCompleted
+	if shouldInject {
+		r.injectedOnFirstList = true
+	}
+	r.mu.Unlock()
+	if shouldInject {
+		// Simulate the run completing right after initial ListTrajectoryEvents returns and before GetRunByRunID re-read.
+		_, _ = r.fakeAgentRepo.AppendTrajectoryEvent(ctx, runID, domainagent.EventTypeCompleted, `{"finalOutput":"done"}`)
+		completed := domainagent.RunStatusCompleted
+		now := time.Now().UTC()
+		_ = r.fakeAgentRepo.UpdateRun(ctx, runID, repository.AgentRunUpdate{
+			Status:      &completed,
+			CompletedAt: &now,
+		})
+	}
+	return events, nil
+}
+
+func TestTerminalEventPersistedBeforeTerminalStatusAndStreamBackfillsTail(t *testing.T) {
+	repo := &raceInjectingRepo{fakeAgentRepo: newFakeAgentRepo()}
+	bus := memory.NewAgentTrajectoryBus()
+	llmStub := &scriptedLLM{
+		handler: func(step int, _ llm.GenerateInput, _ func(llm.GenerateStreamEvent) error) (*llm.GenerateOutput, error) {
+			return &llm.GenerateOutput{Text: "Finished cleanly."}, nil
+		},
+	}
+	svc := NewService(Dependencies{
+		Config:          newTestConfigRuntime(10),
+		Repository:      repo,
+		TrajectoryBus:   bus,
+		WorkspaceClient: newFakeWorkspaceClient(),
+		SandboxClient:   &fakeSandboxClient{},
+		RouteResolver:   fakeRouteResolver{},
+		LLMClient:       llmStub,
+		Logger:          zap.NewNop(),
+	})
+	svc.Start(context.Background())
+	defer svc.Close()
+
+	run, err := svc.StartRun(context.Background(), StartRunInput{UserID: 70, Prompt: "quick task"})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	waitForRunStatus(t, svc, 70, run.RunID, domainagent.RunStatusCompleted, 3*time.Second)
+
+	repo.mu.Lock()
+	sawTerminal := repo.updateRunSawTerminal
+	repo.mu.Unlock()
+	if !sawTerminal {
+		t.Fatal("expected terminal trajectory event to be persisted BEFORE UpdateRun marked status completed")
+	}
+
+	// Verify SubscribeRunStream backfills tail events if run becomes terminal between ListTrajectoryEvents and GetRunByRunID.
+	raceRun := &domainagent.Run{
+		RunID:     "agrun_race_tail",
+		UserID:    70,
+		Status:    domainagent.RunStatusRunning,
+		StartedAt: time.Now().UTC(),
+	}
+	if err := repo.CreateRun(context.Background(), raceRun); err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	_, _ = repo.AppendTrajectoryEvent(context.Background(), raceRun.RunID, domainagent.EventTypePlan, `{}`)
+	repo.mu.Lock()
+	repo.runIDToInjectCompleted = raceRun.RunID
+	repo.mu.Unlock()
+
+	stream, err := svc.SubscribeRunStream(context.Background(), 70, raceRun.RunID, 0)
+	if err != nil {
+		t.Fatalf("SubscribeRunStream: %v", err)
+	}
+	defer stream.Close()
+	if !domainagent.IsTerminalRunStatus(stream.Run.Status) {
+		t.Fatalf("expected stream.Run to observe terminal status, got %q", stream.Run.Status)
+	}
+	if !trajectoryHasTerminalEvent(stream.Replay) {
+		t.Fatalf("expected stream.Replay to backfill terminal event, got %+v", stream.Replay)
+	}
+}
+
+func TestExpiredPendingApprovalCannotBeApproved(t *testing.T) {
+	repo := newFakeAgentRepo()
+	svc := NewService(Dependencies{
+		Config:          newTestConfigRuntime(10),
+		Repository:      repo,
+		TrajectoryBus:   memory.NewAgentTrajectoryBus(),
+		WorkspaceClient: newFakeWorkspaceClient(),
+		SandboxClient:   &fakeSandboxClient{},
+		RouteResolver:   fakeRouteResolver{},
+		Logger:          zap.NewNop(),
+	})
+
+	past := time.Now().UTC().Add(-1 * time.Minute)
+	apr := &domainagent.Approval{
+		ApprovalID: "agapr_expired_1",
+		RunID:      "agrun_expired_1",
+		UserID:     88,
+		ToolName:   "send_email",
+		ToolSource: domainagent.ToolSourceMCP,
+		Status:     domainagent.ApprovalStatusPending,
+		ExpiresAt:  &past,
+		CreatedAt:  past.Add(-1 * time.Minute),
+	}
+	if err := repo.CreateApproval(context.Background(), apr); err != nil {
+		t.Fatalf("CreateApproval: %v", err)
+	}
+
+	_, err := svc.DecideApproval(context.Background(), DecideApprovalInput{
+		UserID:     88,
+		ApprovalID: apr.ApprovalID,
+		Approved:   true,
+		Note:       "late approval",
+	})
+	if !errors.Is(err, ErrApprovalAlreadyResolved) {
+		t.Fatalf("expected ErrApprovalAlreadyResolved for expired pending approval, got %v", err)
+	}
+	stored, err := repo.GetApprovalByID(context.Background(), 88, apr.ApprovalID)
+	if err != nil || stored.Status != domainagent.ApprovalStatusExpired {
+		t.Fatalf("expected approval to be marked expired, got %+v err=%v", stored, err)
+	}
+}
+
+type unsupportedStreamFallbackLLM struct{}
+
+func (unsupportedStreamFallbackLLM) Generate(_ context.Context, _ llm.RouteConfig, _ llm.GenerateInput) (*llm.GenerateOutput, error) {
+	return &llm.GenerateOutput{
+		Reasoning: &llm.ReasoningOutput{Text: "fallback reasoning"},
+		Text:      "fallback answer",
+	}, nil
+}
+
+func (unsupportedStreamFallbackLLM) GenerateStream(_ context.Context, _ llm.RouteConfig, _ llm.GenerateInput, _ func(llm.GenerateStreamEvent) error) (*llm.GenerateOutput, error) {
+	return nil, llm.ErrUnsupportedStream
+}
+
+func TestUnsupportedStreamFallbackEmitsThoughtAndMessageDelta(t *testing.T) {
+	repo := newFakeAgentRepo()
+	svc := NewService(Dependencies{
+		Config:          newTestConfigRuntime(10),
+		Repository:      repo,
+		TrajectoryBus:   memory.NewAgentTrajectoryBus(),
+		WorkspaceClient: newFakeWorkspaceClient(),
+		SandboxClient:   &fakeSandboxClient{},
+		RouteResolver:   fakeRouteResolver{},
+		LLMClient:       unsupportedStreamFallbackLLM{},
+		Logger:          zap.NewNop(),
+	})
+	svc.Start(context.Background())
+	defer svc.Close()
+
+	run, err := svc.StartRun(context.Background(), StartRunInput{UserID: 71, Prompt: "fallback test"})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	detail := waitForRunStatus(t, svc, 71, run.RunID, domainagent.RunStatusCompleted, 3*time.Second)
+
+	var sawThought, sawDelta bool
+	for _, ev := range detail.Events {
+		if ev.EventType == domainagent.EventTypeThought && strings.Contains(ev.PayloadJSON, "fallback reasoning") {
+			sawThought = true
+		}
+		if ev.EventType == domainagent.EventTypeMessageDelta && strings.Contains(ev.PayloadJSON, "fallback answer") {
+			sawDelta = true
+		}
+	}
+	if !sawThought || !sawDelta {
+		t.Fatalf("expected thought & message_delta events on ErrUnsupportedStream fallback; events=%+v", detail.Events)
 	}
 }

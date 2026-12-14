@@ -884,7 +884,7 @@ func parseWorkspaceHTTPError(statusCode int, raw []byte) error {
 		sentinel = portworkspace.ErrQuotaExceeded
 	case statusCode == http.StatusForbidden || strings.Contains(code, "symlink") || strings.Contains(code, "escape"):
 		sentinel = portworkspace.ErrForbiddenPath
-	case statusCode == http.StatusConflict || code == "conflict" || code == "not_empty":
+	case statusCode == http.StatusConflict || code == "conflict" || strings.Contains(code, "not_empty"):
 		sentinel = portworkspace.ErrConflict
 	case statusCode == http.StatusBadRequest:
 		sentinel = portworkspace.ErrInvalidPath

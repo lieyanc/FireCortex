@@ -386,4 +386,7 @@ func TestClientErrorMapping(t *testing.T) {
 	if err := parseWorkspaceHTTPError(http.StatusForbidden, []byte(`{"error":{"code":"symlink_escape","message":"no"}}`)); !errors.Is(err, portworkspace.ErrForbiddenPath) {
 		t.Fatalf("expected ErrForbiddenPath, got %v", err)
 	}
+	if err := parseWorkspaceHTTPError(http.StatusBadRequest, []byte(`{"error":{"code":"directory_not_empty","message":"dir not empty"}}`)); !errors.Is(err, portworkspace.ErrConflict) {
+		t.Fatalf("expected ErrConflict for directory_not_empty, got %v", err)
+	}
 }

@@ -419,9 +419,18 @@ func (s *Service) SubscribeRunStream(ctx context.Context, userID uint, runID str
 		}
 		return nil, err
 	}
-	// 重读运行最新状态，确保若运行在订阅期间结束，调用方不会无限等待。
+	// 重读运行最新状态；若运行在首次重放期间进入终态，则补拉尾部事件确保终态事件绝不遗漏。
 	if latest, latestErr := s.repo.GetRunByRunID(ctx, userID, runID); latestErr == nil && latest != nil {
 		run = latest
+		if domainagent.IsTerminalRunStatus(run.Status) && !trajectoryHasTerminalEvent(replay) {
+			tailAfter := afterSeq
+			if len(replay) > 0 {
+				tailAfter = replay[len(replay)-1].Seq
+			}
+			if tail, tailErr := s.repo.ListTrajectoryEvents(ctx, runID, tailAfter, 0); tailErr == nil && len(tail) > 0 {
+				replay = append(replay, tail...)
+			}
+		}
 	}
 	closeFn := func() {
 		if sub != nil {
@@ -482,15 +491,15 @@ func (s *Service) CancelRun(ctx context.Context, userID uint, runID string, meta
 	if handle != nil && handle.userID == userID && handle.cancel != nil {
 		handle.cancel()
 	} else {
-		// 非本实例托管或重启遗留的运行，直接收敛为 canceled 并追加终态轨迹事件。
+		// 非本实例托管或重启遗留的运行，先追加终态轨迹事件再收敛状态为 canceled。
 		now := time.Now().UTC()
 		canceled := domainagent.RunStatusCanceled
+		s.emitEvent(ctx, runID, domainagent.EventTypeCanceled, map[string]any{
+			"reason": "canceled by user",
+		})
 		_ = s.repo.UpdateRun(ctx, runID, repository.AgentRunUpdate{
 			Status:      &canceled,
 			CompletedAt: &now,
-		})
-		s.emitEvent(ctx, runID, domainagent.EventTypeCanceled, map[string]any{
-			"reason": "canceled by user",
 		})
 	}
 
@@ -853,6 +862,15 @@ func (s *Service) emitEvent(ctx context.Context, runID string, eventType string,
 			)
 		}
 	}
+}
+
+func trajectoryHasTerminalEvent(events []domainagent.TrajectoryEvent) bool {
+	for _, ev := range events {
+		if domainagent.IsTerminalEventType(ev.EventType) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) writeAudit(ctx context.Context, userID uint, meta RequestMeta, action string, resourceID string, detail map[string]any) {
