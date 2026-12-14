@@ -15,6 +15,7 @@ import (
 	domainagent "github.com/lieyanc/FireCortex/backend/internal/domain/agent"
 	domainconversation "github.com/lieyanc/FireCortex/backend/internal/domain/conversation"
 	domainmcp "github.com/lieyanc/FireCortex/backend/internal/domain/mcp"
+	domainuser "github.com/lieyanc/FireCortex/backend/internal/domain/user"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
 	"github.com/lieyanc/FireCortex/backend/internal/ports/llm"
 	portmcp "github.com/lieyanc/FireCortex/backend/internal/ports/mcp"
@@ -55,6 +56,13 @@ type mcpToolCaller interface {
 	CallTool(ctx context.Context, cfg portmcp.CallConfig, input portmcp.CallInput) (string, error)
 }
 
+// mcpUserAssertionLookup 仅在 MCP 服务启用 signed_jwt 用户身份断言时按需查询用户角色与外部身份绑定。
+type mcpUserAssertionLookup interface {
+	GetByID(ctx context.Context, userID uint) (*domainuser.User, error)
+	ListIdentityProviders(ctx context.Context, includeDisabled bool) ([]domainuser.IdentityProvider, error)
+	ListUserIdentitiesByUserIDs(ctx context.Context, userIDs []uint) (map[uint][]domainuser.UserIdentity, error)
+}
+
 type conversationLookup interface {
 	GetConversationByUser(ctx context.Context, conversationID uint, userID uint) (*domainconversation.Conversation, error)
 	GetConversationByPublicID(ctx context.Context, publicID string, userID uint) (*domainconversation.Conversation, error)
@@ -75,6 +83,7 @@ type Dependencies struct {
 	LLMClient       llmGateway
 	MCPRepository   mcpToolResolver
 	MCPClient       mcpToolCaller
+	MCPUserLookup   mcpUserAssertionLookup
 	Conversations   conversationLookup
 	AuditWriter     auditWriter
 	Logger          *zap.Logger
@@ -156,6 +165,7 @@ type Service struct {
 	llmClient       llmGateway
 	mcpRepo         mcpToolResolver
 	mcpClient       mcpToolCaller
+	mcpUserLookup   mcpUserAssertionLookup
 	conversations   conversationLookup
 	audit           auditWriter
 	logger          *zap.Logger
@@ -185,6 +195,7 @@ func NewService(deps Dependencies) *Service {
 		llmClient:        deps.LLMClient,
 		mcpRepo:          deps.MCPRepository,
 		mcpClient:        deps.MCPClient,
+		mcpUserLookup:    deps.MCPUserLookup,
 		conversations:    deps.Conversations,
 		audit:            deps.AuditWriter,
 		logger:           logger,

@@ -10,9 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	domainagent "github.com/lieyanc/FireCortex/backend/internal/domain/agent"
 	domainmcp "github.com/lieyanc/FireCortex/backend/internal/domain/mcp"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/config"
+	"github.com/lieyanc/FireCortex/backend/internal/pkg/mcpauth"
 	"github.com/lieyanc/FireCortex/backend/internal/ports/llm"
 	portmcp "github.com/lieyanc/FireCortex/backend/internal/ports/mcp"
 	portsandbox "github.com/lieyanc/FireCortex/backend/internal/ports/sandbox"
@@ -44,11 +46,19 @@ type resolvedTool struct {
 	mcpBinding       *mcpBinding
 }
 
+// mcpUserAssertionConfig 保存单 MCP 服务快照的用户身份断言配置。
+type mcpUserAssertionConfig struct {
+	mode          string
+	audience      string
+	providerSlugs []string
+}
+
 type mcpBinding struct {
-	config     portmcp.CallConfig
-	serverID   uint
-	serverName string
-	toolName   string
+	config        portmcp.CallConfig
+	serverID      uint
+	serverName    string
+	toolName      string
+	userAssertion mcpUserAssertionConfig
 }
 
 type agentToolbox struct {
@@ -159,11 +169,6 @@ func (s *Service) appendMCPTools(
 		return
 	}
 
-	timeoutMS := cfg.MCPToolTimeoutSeconds * 1000
-	if timeoutMS <= 0 {
-		timeoutMS = defaultMCPToolTimeoutSec * 1000
-	}
-
 	serverCache := make(map[uint]*domainmcp.Server)
 	for _, tool := range tools {
 		if tool.Status != "active" {
@@ -199,6 +204,7 @@ func (s *Service) appendMCPTools(
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
 		headers := parseJSONHeaders(server.HeadersJSON)
+		timeoutMS := resolveMCPToolTimeoutMS(server.RequestTimeoutMS, cfg.MCPToolTimeoutSeconds)
 		needsApproval := mcpToolRequiresApproval(tool, modelName, explicitApprovals)
 		riskLevel := domainagent.RiskLevelMedium
 		if needsApproval {
@@ -225,14 +231,22 @@ func (s *Service) appendMCPTools(
 				serverID:   server.ID,
 				serverName: server.Name,
 				toolName:   tool.Name,
+				userAssertion: mcpUserAssertionConfig{
+					mode:          strings.TrimSpace(server.UserAssertionMode),
+					audience:      strings.TrimSpace(server.UserAssertionAudience),
+					providerSlugs: append([]string(nil), server.UserAssertionProviderSlugs...),
+				},
 			},
 		}
 	}
 }
 
 // mcpToolRequiresApproval 判定指定 MCP 工具是否需要人工审批（HITL）。
-// Phase 0 合并 tool.RequiresApproval 字段后可在此处直接叠加校验。
+// 工具自身标记 RequiresApproval 或单次运行的 requireApprovalTools 命中时均触发审批。
 func mcpToolRequiresApproval(tool domainmcp.Tool, modelName string, explicitApprovals map[string]struct{}) bool {
+	if tool.RequiresApproval {
+		return true
+	}
 	if _, ok := explicitApprovals[strings.ToLower(strings.TrimSpace(modelName))]; ok {
 		return true
 	}
@@ -240,6 +254,16 @@ func mcpToolRequiresApproval(tool domainmcp.Tool, modelName string, explicitAppr
 		return true
 	}
 	return false
+}
+
+func resolveMCPToolTimeoutMS(serverTimeoutMS int, globalTimeoutSeconds int) int {
+	if serverTimeoutMS > 0 {
+		return serverTimeoutMS
+	}
+	if globalTimeoutSeconds > 0 {
+		return globalTimeoutSeconds * 1000
+	}
+	return defaultMCPToolTimeoutSec * 1000
 }
 
 func (s *Service) executeToolCall(
@@ -515,17 +539,272 @@ func (s *Service) executeMCPTool(ctx context.Context, run domainagent.Run, reque
 	if s.mcpClient == nil || tool.mcpBinding == nil {
 		return "", fmt.Errorf("mcp tool %q is unavailable", tool.rawName)
 	}
-	output, err := s.mcpClient.CallTool(ctx, tool.mcpBinding.config, portmcp.CallInput{
+	cfg := config.Config{}
+	if s.cfg != nil {
+		cfg = s.cfg.Snapshot()
+	}
+	mcpCfg, err := applyMCPSignedUserContext(cfg, tool.mcpBinding.config, run, requestID)
+	if err != nil {
+		return "", err
+	}
+	mcpCfg, err = s.applyMCPSignedUserAssertion(ctx, cfg, mcpCfg, tool.mcpBinding.userAssertion, run, requestID)
+	if err != nil {
+		return "", err
+	}
+	output, err := s.callMCPWithRetry(ctx, mcpCfg, portmcp.CallInput{
 		ToolName:       tool.mcpBinding.toolName,
-		ArgumentsJSON:  argsJSON,
+		ArgumentsJSON:  strings.TrimSpace(argsJSON),
 		UserID:         run.UserID,
 		ConversationID: run.ConversationID,
-		RequestID:      requestID,
-	})
+		RequestID:      strings.TrimSpace(requestID),
+	}, cfg.MCPToolRetryCount)
 	if err != nil {
 		return "", err
 	}
 	return truncateString(output, maxToolOutputChars), nil
+}
+
+// applyMCPSignedUserContext 将请求头中值等于 ${FIRECORTEX_SIGNED_USER_CONTEXT} 占位符的项
+// 替换为本次工具调用签名的用户上下文；签名失败时 fail-closed 拒绝调用，且单次调用重试共享同一个 jti。
+func applyMCPSignedUserContext(cfg config.Config, base portmcp.CallConfig, run domainagent.Run, requestID string) (portmcp.CallConfig, error) {
+	if len(base.Headers) == 0 {
+		return base, nil
+	}
+	matched := false
+	for _, value := range base.Headers {
+		if strings.TrimSpace(value) == mcpauth.TemplateSignedUserContext {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return base, nil
+	}
+	token, err := mcpauth.Sign(cfg.MCPUserContextSecret, mcpauth.Payload{
+		UserID:         run.UserID,
+		ConversationID: run.ConversationID,
+		RequestID:      strings.TrimSpace(requestID),
+		Audience:       base.BaseURL,
+		JTI:            uuid.NewString(),
+		ExpiresAt:      time.Now().Add(mcpauth.DefaultTTL).Unix(),
+	})
+	if err != nil || token == "" {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user context signing failed")
+	}
+	expanded := make(map[string]string, len(base.Headers))
+	for key, value := range base.Headers {
+		if strings.TrimSpace(value) != mcpauth.TemplateSignedUserContext {
+			expanded[key] = value
+			continue
+		}
+		expanded[key] = token
+	}
+	base.Headers = expanded
+	return base, nil
+}
+
+// applyMCPSignedUserAssertion 在 MCP 服务启用 signed_jwt 模式时按需查询用户角色与白名单外部身份，
+// 签发短时 JWT 并注入 X-FireCortex-User-Assertion 请求头；在 none 模式下剥离保留头。
+// 未配置签名密钥、身份查询失败或模式非法时 fail-closed 拒绝调用；重试共享同一个 jti。
+func (s *Service) applyMCPSignedUserAssertion(
+	ctx context.Context,
+	cfg config.Config,
+	base portmcp.CallConfig,
+	assertion mcpUserAssertionConfig,
+	run domainagent.Run,
+	requestID string,
+) (portmcp.CallConfig, error) {
+	mode := strings.ToLower(strings.TrimSpace(assertion.mode))
+	if mode == "" || mode == domainmcp.UserAssertionModeNone {
+		return stripMCPUserAssertionHeader(base), nil
+	}
+	if mode != domainmcp.UserAssertionModeSignedJWT {
+		return portmcp.CallConfig{}, fmt.Errorf("unsupported mcp user assertion mode %q", assertion.mode)
+	}
+	if run.UserID == 0 {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user assertion requires authenticated user")
+	}
+	if strings.TrimSpace(cfg.MCPUserAssertionEd25519PrivateKey) == "" && strings.TrimSpace(cfg.MCPUserContextSecret) == "" {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user assertion signing failed: %w", mcpauth.ErrAssertionSigningKeyMissing)
+	}
+	audience, err := mcpauth.ResolveAssertionAudience(assertion.audience, base.BaseURL)
+	if err != nil {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user assertion audience resolution failed: %w", err)
+	}
+	role, identities, err := s.resolveMCPUserAssertionSubject(ctx, run.UserID, assertion.providerSlugs)
+	if err != nil {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user assertion identity lookup failed: %w", err)
+	}
+
+	ttl := mcpauth.DefaultAssertionTTL
+	if cfg.MCPUserAssertionTTLSeconds > 0 {
+		ttl = time.Duration(cfg.MCPUserAssertionTTLSeconds) * time.Second
+	}
+	now := time.Now()
+	token, err := mcpauth.SignUserAssertionJWT(mcpauth.AssertionSignerConfig{
+		Ed25519PrivateKey: cfg.MCPUserAssertionEd25519PrivateKey,
+		SharedSecret:      cfg.MCPUserContextSecret,
+		Issuer:            mcpauth.DefaultAssertionIssuer,
+		TTL:               ttl,
+	}, mcpauth.UserAssertionClaims{
+		Issuer:         mcpauth.DefaultAssertionIssuer,
+		Audience:       audience,
+		IssuedAt:       now.Unix(),
+		ExpiresAt:      now.Add(ttl).Unix(),
+		JTI:            uuid.NewString(),
+		UserID:         run.UserID,
+		Role:           role,
+		Identities:     identities,
+		ConversationID: run.ConversationID,
+		RequestID:      strings.TrimSpace(requestID),
+	})
+	if err != nil || token == "" {
+		return portmcp.CallConfig{}, fmt.Errorf("mcp user assertion signing failed: %w", err)
+	}
+
+	expanded := make(map[string]string, len(base.Headers)+1)
+	for key, value := range base.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			continue
+		}
+		expanded[key] = value
+	}
+	expanded[mcpauth.AssertionHeaderName] = token
+	base.Headers = expanded
+	return base, nil
+}
+
+func stripMCPUserAssertionHeader(base portmcp.CallConfig) portmcp.CallConfig {
+	if len(base.Headers) == 0 {
+		return base
+	}
+	hasAssertion := false
+	for key := range base.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			hasAssertion = true
+			break
+		}
+	}
+	if !hasAssertion {
+		return base
+	}
+	filtered := make(map[string]string, len(base.Headers)-1)
+	for key, value := range base.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			continue
+		}
+		filtered[key] = value
+	}
+	base.Headers = filtered
+	return base
+}
+
+func (s *Service) resolveMCPUserAssertionSubject(
+	ctx context.Context,
+	userID uint,
+	allowedProviderSlugs []string,
+) (string, []mcpauth.UserAssertionIdentity, error) {
+	if s.mcpUserLookup == nil {
+		return "", nil, fmt.Errorf("user assertion lookup is not configured")
+	}
+	userItem, err := s.mcpUserLookup.GetByID(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	if userItem == nil {
+		return "", nil, fmt.Errorf("user %d not found", userID)
+	}
+	role := strings.TrimSpace(userItem.Role)
+
+	allowedSlugs := make(map[string]struct{}, len(allowedProviderSlugs))
+	for _, rawSlug := range allowedProviderSlugs {
+		slug := strings.ToLower(strings.TrimSpace(rawSlug))
+		if slug == "" {
+			continue
+		}
+		allowedSlugs[slug] = struct{}{}
+	}
+	identities := []mcpauth.UserAssertionIdentity{}
+	if len(allowedSlugs) == 0 {
+		return role, identities, nil
+	}
+
+	identitiesByUser, err := s.mcpUserLookup.ListUserIdentitiesByUserIDs(ctx, []uint{userID})
+	if err != nil {
+		return "", nil, err
+	}
+	userIdentities := identitiesByUser[userID]
+	if len(userIdentities) == 0 {
+		return role, identities, nil
+	}
+	providers, err := s.mcpUserLookup.ListIdentityProviders(ctx, true)
+	if err != nil {
+		return "", nil, err
+	}
+	providerSlugByID := make(map[uint]string, len(providers))
+	for _, provider := range providers {
+		slug := strings.ToLower(strings.TrimSpace(provider.Slug))
+		if slug == "" {
+			continue
+		}
+		providerSlugByID[provider.ID] = slug
+	}
+
+	seen := make(map[string]struct{}, len(userIdentities))
+	for _, item := range userIdentities {
+		slug, ok := providerSlugByID[item.ProviderID]
+		if !ok {
+			continue
+		}
+		if _, allowed := allowedSlugs[slug]; !allowed {
+			continue
+		}
+		subject := strings.TrimSpace(item.ProviderSubject)
+		if subject == "" {
+			continue
+		}
+		dedupKey := slug + "\x00" + subject
+		if _, exists := seen[dedupKey]; exists {
+			continue
+		}
+		seen[dedupKey] = struct{}{}
+		identities = append(identities, mcpauth.UserAssertionIdentity{
+			Provider: slug,
+			Subject:  subject,
+		})
+	}
+	return role, identities, nil
+}
+
+func (s *Service) callMCPWithRetry(
+	ctx context.Context,
+	cfg portmcp.CallConfig,
+	input portmcp.CallInput,
+	retryCount int,
+) (string, error) {
+	if retryCount < 0 {
+		retryCount = 0
+	}
+	var lastErr error
+	for attempt := 0; attempt <= retryCount; attempt++ {
+		output, err := s.mcpClient.CallTool(ctx, cfg, input)
+		if err == nil {
+			return output, nil
+		}
+		lastErr = err
+		if attempt >= retryCount {
+			break
+		}
+		backoff := time.Duration(100*(attempt+1)) * time.Millisecond
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return "", lastErr
 }
 
 func decodeToolArgs(raw string, dst any) error {

@@ -630,6 +630,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		LLMClient:       llmClient,
 		MCPRepository:   mcpRepo,
 		MCPClient:       mcpClient,
+		MCPUserLookup:   userRepo,
 		Conversations:   conversationRepo,
 		AuditWriter:     auditService,
 		Logger:          log,
