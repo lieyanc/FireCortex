@@ -235,6 +235,10 @@ export function useAdminToolsMCPServers() {
         baseURL: server.baseURL,
         headersJSON: server.headersJSON || "{}",
         status: nextStatus,
+        requestTimeoutMS: server.requestTimeoutMS,
+        userAssertionMode: server.userAssertionMode,
+        userAssertionAudience: server.userAssertionAudience,
+        userAssertionProviderSlugs: server.userAssertionProviderSlugs,
       });
       toast.success(t("toast.serverStatusUpdated", { status: serverStatusLabel(nextStatus, t) }));
     } catch (error) {
@@ -273,6 +277,23 @@ export function useAdminToolsMCPServers() {
       toast.error(t("toast.toolStatusFailed"), { description: resolveAdminErrorMessage(error, t("toast.unknownError")) });
     }
   }, [refreshServerToolCount, t, tools]);
+
+  const setToolRequiresApproval = React.useCallback(async (tool: MCPToolDTO, requiresApproval: boolean) => {
+    const previous = tools;
+    const nextTools = tools.map((item) => (item.id === tool.id ? { ...item, requiresApproval } : item));
+    setTools(nextTools);
+    try {
+      const token = await resolveAccessToken();
+      if (!token) {
+        throw new Error(t("toast.sessionExpired"));
+      }
+      const savedTool = await updateAdminMCPTool(token, tool.id, { requiresApproval });
+      setTools((items) => items.map((item) => (item.id === savedTool.id ? savedTool : item)));
+    } catch (error) {
+      setTools(previous);
+      toast.error(t("toast.toolApprovalFailed"), { description: resolveAdminErrorMessage(error, t("toast.unknownError")) });
+    }
+  }, [t, tools]);
 
   const setSelectedToolsStatus = React.useCallback(async (status: "active" | "inactive") => {
     if (!toolSheetServer || selectedToolIDs.size === 0) {
@@ -319,6 +340,7 @@ export function useAdminToolsMCPServers() {
       const savedTool = await updateAdminMCPTool(token, toolForm.id, {
         displayName: toolForm.displayName,
         description: toolForm.description,
+        requiresApproval: toolForm.requiresApproval,
         ...attachmentConfig,
       });
       setTools((items) => items.map((item) => (item.id === savedTool.id ? savedTool : item)));
@@ -368,6 +390,7 @@ export function useAdminToolsMCPServers() {
     confirmDeleteServer,
     setServerStatus,
     setToolStatus,
+    setToolRequiresApproval,
     setSelectedToolsStatus,
     saveTool,
     applyMCPOrder,

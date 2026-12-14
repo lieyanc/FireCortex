@@ -1,4 +1,5 @@
 import type { AppLocale } from "@/i18n/config";
+import enAdminAgentRuntime from "@/i18n/messages/en-US/admin-agent-runtime.json";
 import enAdminAnnouncements from "@/i18n/messages/en-US/admin-announcements.json";
 import enAdminBilling from "@/i18n/messages/en-US/admin-billing.json";
 import enAdminContentModeration from "@/i18n/messages/en-US/admin-content-moderation.json";
@@ -36,6 +37,7 @@ import enRecent from "@/i18n/messages/en-US/recent.json";
 import enSettings from "@/i18n/messages/en-US/settings.json";
 import enSetup from "@/i18n/messages/en-US/setup.json";
 import enShare from "@/i18n/messages/en-US/share.json";
+import enWorkspace from "@/i18n/messages/en-US/workspace.json";
 import { replaceDefaultBrandTitle } from "@/shared/config/branding";
 
 const ENGLISH_MESSAGES = {
@@ -59,6 +61,8 @@ const ENGLISH_MESSAGES = {
   knowledgeBases: enKnowledgeBases,
   settings: enSettings,
   setup: enSetup,
+  workspace: enWorkspace,
+  adminAgentRuntime: enAdminAgentRuntime,
   adminAnnouncements: enAdminAnnouncements,
   adminBilling: enAdminBilling,
   adminConversation: enAdminConversation,
@@ -153,6 +157,8 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     knowledgeBases,
     settings,
     setup,
+    workspace,
+    adminAgentRuntime,
     adminAnnouncements,
     adminBilling,
     adminConversation,
@@ -191,6 +197,8 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     import("@/i18n/messages/zh-CN/knowledge-bases.json"),
     import("@/i18n/messages/zh-CN/settings.json"),
     import("@/i18n/messages/zh-CN/setup.json"),
+    import("@/i18n/messages/zh-CN/workspace.json"),
+    import("@/i18n/messages/zh-CN/admin-agent-runtime.json"),
     import("@/i18n/messages/zh-CN/admin-announcements.json"),
     import("@/i18n/messages/zh-CN/admin-billing.json"),
     import("@/i18n/messages/zh-CN/admin-conversation.json"),
@@ -231,6 +239,8 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     knowledgeBases: knowledgeBases.default,
     settings: settings.default,
     setup: setup.default,
+    workspace: workspace.default,
+    adminAgentRuntime: adminAgentRuntime.default,
     adminAnnouncements: adminAnnouncements.default,
     adminBilling: adminBilling.default,
     adminConversation: adminConversation.default,

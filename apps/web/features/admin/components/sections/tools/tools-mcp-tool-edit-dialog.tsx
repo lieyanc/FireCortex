@@ -26,6 +26,7 @@ export type MCPToolEditFormState = {
   id: number;
   displayName: string;
   description: string;
+  requiresApproval: boolean;
   attachmentInputMode: "none" | "image";
   attachmentArgument: string;
   attachmentEncoding: "base64" | "data_url";
@@ -148,6 +149,25 @@ export function MCPToolEditDialog({
                   prev ? { ...prev, description: event.target.value } : prev
                 ))}
               />
+            </div>
+
+            <div className="border-t border-border/60 pt-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <p className="text-xs font-medium text-foreground">{t("requiresApprovalTitle")}</p>
+                  <HelpTooltip label={t("requiresApprovalTitle")}>
+                    {t("requiresApprovalTooltip")}
+                  </HelpTooltip>
+                </div>
+                <Switch
+                  size="sm"
+                  checked={Boolean(stableForm?.requiresApproval)}
+                  aria-label={t("requiresApprovalTitle")}
+                  onCheckedChange={(checked) => onFormChange((prev) => (
+                    prev ? { ...prev, requiresApproval: checked } : prev
+                  ))}
+                />
+              </div>
             </div>
 
             <div className="border-t border-border/60 pt-4">

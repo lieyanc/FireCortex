@@ -30,6 +30,7 @@ const ADMIN_SECTION_LABEL_KEYS: Record<AdminSection, string> = {
   files: "sections.chatFiles",
   "knowledge-bases": "sections.knowledgeBases",
   "user-keys": "sections.userKeys",
+  "agent-runtime": "sections.agentRuntime",
   infrastructure: "sections.infrastructure",
   about: "sections.about",
 };

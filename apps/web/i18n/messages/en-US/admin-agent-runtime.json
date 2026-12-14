@@ -1,0 +1,58 @@
+{
+  "title": "Agent runtime",
+  "description": "Live health, sandbox pool capacity, resource utilization, and security counters for sandboxd and background Agent runs.",
+  "refresh": "Refresh",
+  "autoRefresh": "Auto refresh (10s)",
+  "lastUpdated": "Updated {time}",
+  "status": {
+    "title": "Runtime status",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "configured": "Configured",
+    "notConfigured": "Not configured",
+    "endpointConfigured": "Endpoint set",
+    "endpointMissing": "Endpoint missing",
+    "healthy": "Healthy",
+    "unhealthy": "Unhealthy",
+    "engine": "Runtime engine",
+    "unknownEngine": "Unknown"
+  },
+  "notConfiguredHint": "Agent Workspace is currently disabled or missing a sandboxd endpoint. Configure agent_runtime.enabled and agent_runtime.sandboxd_endpoint in config.json to enable cloud workspaces and on-demand sandboxes.",
+  "capacity": {
+    "title": "Sandbox pool & concurrency",
+    "activeRuns": "Active agent runs",
+    "activeRunsHint": "Background trajectories currently running or waiting for approval",
+    "warmPool": "Warm pool",
+    "warmPoolHint": "Pre-warmed clean sandboxes ready for instant claim",
+    "sandboxes": "Active / Idle sandboxes",
+    "sandboxesDetail": "{active} active · {idle} idle · max {max}",
+    "waitQueue": "Wait queue",
+    "waitQueueDetail": "{depth} / {max} queued"
+  },
+  "resources": {
+    "title": "Host resource utilization",
+    "disk": "Workspace disk usage",
+    "memory": "Sandbox memory usage",
+    "usedOfTotal": "{used} / {total} ({percent}%)"
+  },
+  "counters": {
+    "title": "Execution & security counters",
+    "description": "Cumulative execution metrics, warm pool efficiency, and isolation enforcement events reported by sandboxd.",
+    "totalExecs": "Total executions",
+    "warmHits": "Warm pool hits",
+    "warmHitRate": "Warm hit rate: {rate}%",
+    "coldStarts": "Cold starts",
+    "sessionReuses": "Session reuses",
+    "lruEvictions": "LRU evictions",
+    "timeouts": "Command timeouts",
+    "oomKills": "OOM kills",
+    "quotaRejections": "Quota rejections",
+    "symlinkRejections": "Symlink escape rejections"
+  },
+  "toast": {
+    "loadFailed": "Failed to load agent runtime stats",
+    "sessionExpired": "Your session has expired.",
+    "sessionExpiredDescription": "Please sign in again to continue.",
+    "unknownError": "Request failed. Please try again later."
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "title": "Agent 运行时",
+  "description": "实时查看 sandboxd 沙箱预热池、并发水位、宿主机资源占用与安全隔离计数。",
+  "refresh": "刷新",
+  "autoRefresh": "自动刷新（10秒）",
+  "lastUpdated": "更新于 {time}",
+  "status": {
+    "title": "运行状态",
+    "enabled": "已启用",
+    "disabled": "未启用",
+    "configured": "已配置",
+    "notConfigured": "未配置",
+    "endpointConfigured": "端点已配置",
+    "endpointMissing": "缺少端点配置",
+    "healthy": "健康",
+    "unhealthy": "异常",
+    "engine": "沙箱引擎",
+    "unknownEngine": "未知"
+  },
+  "notConfiguredHint": "当前未启用 Agent 工作区或未配置 sandboxd 端点。请在 config.json 中配置 agent_runtime.enabled 与 agent_runtime.sandboxd_endpoint 以开启云端持久化工作区与按需沙箱。",
+  "capacity": {
+    "title": "沙箱池与并发水位",
+    "activeRuns": "活跃 Agent 运行",
+    "activeRunsHint": "正在执行或等待人工审批的后台轨迹任务数",
+    "warmPool": "预热池",
+    "warmPoolHint": "已就绪可即时认领的干净预热沙箱数",
+    "sandboxes": "活跃 / 空闲沙箱",
+    "sandboxesDetail": "{active} 活跃 · {idle} 空闲 · 上限 {max}",
+    "waitQueue": "等待队列",
+    "waitQueueDetail": "{depth} / {max} 排队中"
+  },
+  "resources": {
+    "title": "宿主机资源使用率",
+    "disk": "工作区磁盘使用",
+    "memory": "沙箱内存使用",
+    "usedOfTotal": "{used} / {total}（{percent}%）"
+  },
+  "counters": {
+    "title": "执行统计与安全拦截计数",
+    "description": "由 sandboxd 上报的累计命令执行、预热复用效率及多租户安全防线触发次数。",
+    "totalExecs": "总执行次数",
+    "warmHits": "预热池命中",
+    "warmHitRate": "预热命中率：{rate}%",
+    "coldStarts": "冷启动次数",
+    "sessionReuses": "会话复用次数",
+    "lruEvictions": "LRU 驱逐次数",
+    "timeouts": "命令超时次数",
+    "oomKills": "OOM 强杀次数",
+    "quotaRejections": "配额拒绝次数",
+    "symlinkRejections": "符号链接逃逸拦截"
+  },
+  "toast": {
+    "loadFailed": "加载 Agent 运行时监控数据失败",
+    "sessionExpired": "登录状态已失效",
+    "sessionExpiredDescription": "请重新登录后再继续操作。",
+    "unknownError": "请求失败，请稍后重试。"
+  }
+}

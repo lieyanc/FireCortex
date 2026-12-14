@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, ChevronDown, FileBraces, ListOrdered, ListPlus, Pencil, Plus, RefreshCw, Save, Trash2, Upload, Wrench, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, FileBraces, ListOrdered, ListPlus, Pencil, Plus, RefreshCw, Save, ShieldAlert, ShieldCheck, Trash2, Upload, Wrench, X, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { SettingsFieldEditor } from "../../shared/settings-runtime-panel";
 import { CollapsibleMotionContent } from "@/shared/components/collapsible-motion-content";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -45,7 +47,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAdminToolsMCPServers } from "@/features/admin/hooks/use-admin-tools-mcp-servers";
 import { useAdminToolsOpenWebUIImport } from "@/features/admin/hooks/use-admin-tools-openwebui-import";
 import { useAdminToolsSettings } from "@/features/admin/hooks/use-admin-tools-settings";
-import type { AdminMCPServerDTO, AdminMCPServerPayload } from "@/features/admin/api/mcp-types";
+import type { AdminMCPServerDTO, AdminMCPServerPayload, AdminMCPUserAssertionMode } from "@/features/admin/api/mcp-types";
 import { Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableLoadingRow, TableRow } from "@/components/ui/table";
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
 import { useVirtualTableRows, VirtualTablePaddingRow } from "@/components/ui/virtual-table";
@@ -71,6 +73,7 @@ import {
   SettingsPage,
   SettingsSection,
 } from "@/shared/components/settings-layout";
+import { resolveApiBaseURL } from "@/shared/api/http-client";
 import type { MCPToolDTO } from "@/shared/api/mcp-types";
 import { isOneOf, isRecord, parseJSON } from "@/shared/lib/type-guards";
 
@@ -81,6 +84,10 @@ type ServerFormState = {
   authToken: string;
   headersJSON: string;
   status: "active" | "inactive";
+  requestTimeoutMS: string;
+  userAssertionMode: AdminMCPUserAssertionMode;
+  userAssertionAudience: string;
+  userAssertionProviderSlugs: string[];
 };
 
 type ToolBulkAction = "active" | "inactive";
@@ -91,7 +98,34 @@ const EMPTY_SERVER_FORM: ServerFormState = {
   authToken: "",
   headersJSON: "{}",
   status: "active",
+  requestTimeoutMS: "",
+  userAssertionMode: "none",
+  userAssertionAudience: "",
+  userAssertionProviderSlugs: [],
 };
+
+const USER_ASSERTION_MODES = ["none", "signed_jwt"] as const satisfies readonly AdminMCPUserAssertionMode[];
+const isUserAssertionMode = isOneOf(USER_ASSERTION_MODES);
+const MCP_JWKS_PATH = "/api/v1/mcp/jwks.json";
+
+function parseProviderSlugsInput(raw: string): string[] {
+  return raw
+    .split(/[,\s]+/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+function mergeProviderSlugs(existing: string[], additions: string[]): string[] {
+  const seen = new Set(existing);
+  const merged = [...existing];
+  for (const slug of additions) {
+    if (!seen.has(slug)) {
+      seen.add(slug);
+      merged.push(slug);
+    }
+  }
+  return merged;
+}
 
 const DEFAULT_SERVER_PAGE_SIZE = 25;
 const DEFAULT_TOOL_PAGE_SIZE = 25;
@@ -118,16 +152,32 @@ function toServerForm(server: AdminMCPServerDTO): ServerFormState {
     authToken: "",
     headersJSON: server.headersJSON || "{}",
     status: server.status === "active" ? "active" : "inactive",
+    requestTimeoutMS: server.requestTimeoutMS > 0 ? String(server.requestTimeoutMS) : "",
+    userAssertionMode: isUserAssertionMode(server.userAssertionMode) ? server.userAssertionMode : "none",
+    userAssertionAudience: server.userAssertionAudience ?? "",
+    userAssertionProviderSlugs: Array.isArray(server.userAssertionProviderSlugs) ? [...server.userAssertionProviderSlugs] : [],
   };
 }
 
-function toServerPayload(form: ServerFormState): AdminMCPServerPayload {
+function toServerPayload(form: ServerFormState, pendingSlugInput = ""): AdminMCPServerPayload {
+  const parsedTimeout = Number.parseInt(form.requestTimeoutMS.trim(), 10);
+  const requestTimeoutMS = Number.isFinite(parsedTimeout) && parsedTimeout >= 0
+    ? Math.min(600000, parsedTimeout)
+    : 0;
+  const providerSlugs = mergeProviderSlugs(
+    form.userAssertionProviderSlugs,
+    parseProviderSlugsInput(pendingSlugInput),
+  );
   return {
     name: form.name.trim(),
     baseURL: form.baseURL.trim(),
     authToken: form.authToken.trim() || undefined,
     headersJSON: form.headersJSON.trim() || "{}",
     status: form.status,
+    requestTimeoutMS,
+    userAssertionMode: form.userAssertionMode,
+    userAssertionAudience: form.userAssertionMode === "signed_jwt" ? form.userAssertionAudience.trim() : "",
+    userAssertionProviderSlugs: form.userAssertionMode === "signed_jwt" ? providerSlugs : [],
   };
 }
 
@@ -203,6 +253,7 @@ export function AdminToolsPage() {
     confirmDeleteServer: deleteMCPServer,
     setServerStatus,
     setToolStatus,
+    setToolRequiresApproval,
     setSelectedToolsStatus,
     saveTool: saveMCPTool,
     applyMCPOrder,
@@ -221,6 +272,8 @@ export function AdminToolsPage() {
   const [serverPageSize, setServerPageSize] = React.useState(DEFAULT_SERVER_PAGE_SIZE);
   const [serverDialogOpen, setServerDialogOpen] = React.useState(false);
   const [serverForm, setServerForm] = React.useState<ServerFormState>(EMPTY_SERVER_FORM);
+  const [providerSlugDraft, setProviderSlugDraft] = React.useState("");
+  const [jwksEndpointURL, setJwksEndpointURL] = React.useState(MCP_JWKS_PATH);
   const [serverDeleteTarget, setServerDeleteTarget] = React.useState<AdminMCPServerDTO | null>(null);
   const [toolQuery, setToolQuery] = React.useState("");
   const [toolStatusFilter, setToolStatusFilter] = React.useState("");
@@ -250,6 +303,11 @@ export function AdminToolsPage() {
   const stableSchemaTool = useDialogSnapshot(schemaTool);
   const stableServerDeleteTarget = useDialogSnapshot(serverDeleteTarget);
   const stableToolSyncConfirmation = useDialogSnapshot(toolSyncConfirmation);
+  React.useEffect(() => {
+    const base = resolveApiBaseURL().replace(/\/$/, "");
+    setJwksEndpointURL(base ? `${base}${MCP_JWKS_PATH}` : MCP_JWKS_PATH);
+  }, []);
+
   React.useEffect(() => {
     if (mcpEnabled) {
       return;
@@ -357,17 +415,45 @@ export function AdminToolsPage() {
 
   const openCreateServerDialog = React.useCallback(() => {
     setServerForm(EMPTY_SERVER_FORM);
+    setProviderSlugDraft("");
     setServerDialogOpen(true);
   }, []);
 
   const openEditServerDialog = React.useCallback((server: AdminMCPServerDTO) => {
     setServerForm(toServerForm(server));
+    setProviderSlugDraft("");
     setServerDialogOpen(true);
   }, []);
 
+  const commitProviderSlugDraft = React.useCallback(() => {
+    const additions = parseProviderSlugsInput(providerSlugDraft);
+    if (additions.length === 0) {
+      return;
+    }
+    setServerForm((prev) => ({
+      ...prev,
+      userAssertionProviderSlugs: mergeProviderSlugs(prev.userAssertionProviderSlugs, additions),
+    }));
+    setProviderSlugDraft("");
+  }, [providerSlugDraft]);
+
+  const removeProviderSlug = React.useCallback((slug: string) => {
+    setServerForm((prev) => ({
+      ...prev,
+      userAssertionProviderSlugs: prev.userAssertionProviderSlugs.filter((item) => item !== slug),
+    }));
+  }, []);
+
   const saveServer = React.useCallback(
-    () => saveMCPServer({ id: serverForm.id, payload: toServerPayload(serverForm) }, () => setServerDialogOpen(false)),
-    [saveMCPServer, serverForm],
+    () =>
+      saveMCPServer(
+        { id: serverForm.id, payload: toServerPayload(serverForm, providerSlugDraft) },
+        () => {
+          setProviderSlugDraft("");
+          setServerDialogOpen(false);
+        },
+      ),
+    [providerSlugDraft, saveMCPServer, serverForm],
   );
 
   const confirmDeleteServer = React.useCallback(async () => {
@@ -416,6 +502,7 @@ export function AdminToolsPage() {
       id: tool.id,
       displayName: tool.displayName?.trim() || tool.name,
       description: tool.description ?? "",
+      requiresApproval: Boolean(tool.requiresApproval),
       attachmentInputMode: tool.attachmentInputMode,
       attachmentArgument: tool.attachmentArgument,
       attachmentEncoding: tool.attachmentEncoding || "base64",
@@ -598,6 +685,12 @@ export function AdminToolsPage() {
                           onClick={() => openEditServerDialog(server)}
                         >
                           <span className="min-w-0 truncate">{server.name}</span>
+                          {server.userAssertionMode === "signed_jwt" ? (
+                            <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-1.5 text-[10px] font-normal">
+                              <ShieldCheck className="size-3" />
+                              {t("table.signedAssertionBadge")}
+                            </Badge>
+                          ) : null}
                         </button>
                       </TableCell>
                       <TableCell className="w-[360px] max-w-[360px] truncate py-1.5 font-mono text-xs text-muted-foreground" title={server.baseURL}>
@@ -753,7 +846,7 @@ export function AdminToolsPage() {
 
             <div className="min-h-0 flex-1 overflow-y-auto">
                 <Table
-                  className="min-w-[640px]"
+                  className="min-w-[720px]"
                   viewportRef={toolVirtualRows.viewportRef}
                   viewportClassName={toolVirtualRows.viewportClassName}
                   viewportStyle={toolVirtualRows.viewportStyle}
@@ -770,14 +863,15 @@ export function AdminToolsPage() {
                         </div>
                       </TableHead>
                       <TableHead>{t("table.tool")}</TableHead>
-                      <TableHead className="w-[320px]">{t("table.description")}</TableHead>
+                      <TableHead className="w-[280px]">{t("table.description")}</TableHead>
                       <TableHead className="w-20 text-center">{t("table.schema")}</TableHead>
+                      <TableHead className="w-24 text-center">{t("table.approval")}</TableHead>
                       <TableHead className="w-20 text-center">{t("table.enabled")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {toolInitialLoading ? <TableLoadingRow colSpan={5} /> : null}
-                    {showToolRows ? <VirtualTablePaddingRow colSpan={5} height={toolVirtualRows.paddingTop} /> : null}
+                    {toolInitialLoading ? <TableLoadingRow colSpan={6} /> : null}
+                    {showToolRows ? <VirtualTablePaddingRow colSpan={6} height={toolVirtualRows.paddingTop} /> : null}
                     {showToolRows
                       ? toolVirtualRows.rows.map(({ item: tool }) => (
                           <TableRow key={tool.id} selected={selectedToolIDs.has(tool.id)}>
@@ -793,7 +887,15 @@ export function AdminToolsPage() {
                             <TableCell className="py-1.5">
                               <div className="flex min-h-7 min-w-0 max-w-[18rem] items-center gap-2">
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-xs font-medium">{toolDisplayName(tool)}</p>
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="truncate text-xs font-medium">{toolDisplayName(tool)}</p>
+                                    {tool.requiresApproval ? (
+                                      <Badge variant="outline" className="h-4 shrink-0 gap-0.5 border-amber-500/40 px-1 text-[10px] font-normal text-amber-600 dark:text-amber-400">
+                                        <ShieldAlert className="size-2.5" />
+                                        {t("table.approvalBadge")}
+                                      </Badge>
+                                    ) : null}
+                                  </div>
                                   {toolDisplayName(tool) !== tool.name ? (
                                     <p className="truncate text-xs leading-4 text-muted-foreground">{tool.name}</p>
                                   ) : null}
@@ -811,7 +913,7 @@ export function AdminToolsPage() {
                                 </Button>
                               </div>
                             </TableCell>
-                            <TableCell className="w-[320px] whitespace-normal py-1.5">
+                            <TableCell className="w-[280px] whitespace-normal py-1.5">
                               <div className="line-clamp-2 text-xs leading-5 text-muted-foreground" title={tool.description || undefined}>
                                 {tool.description || t("table.noDescription")}
                               </div>
@@ -835,6 +937,16 @@ export function AdminToolsPage() {
                               <div className="flex h-7 items-center justify-center">
                                 <Switch
                                   size="sm"
+                                  checked={Boolean(tool.requiresApproval)}
+                                  onCheckedChange={(checked) => void setToolRequiresApproval(tool, checked)}
+                                  aria-label={t("toolbar.toggleToolApproval", { name: tool.name })}
+                                />
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-1.5 text-center">
+                              <div className="flex h-7 items-center justify-center">
+                                <Switch
+                                  size="sm"
                                   checked={tool.status === "active"}
                                   onCheckedChange={(checked) => void setToolStatus(tool, checked)}
                                   aria-label={t("toolbar.toggleTool", { name: tool.name })}
@@ -844,9 +956,9 @@ export function AdminToolsPage() {
                           </TableRow>
                         ))
                       : null}
-                    {showToolRows ? <VirtualTablePaddingRow colSpan={5} height={toolVirtualRows.paddingBottom} /> : null}
+                    {showToolRows ? <VirtualTablePaddingRow colSpan={6} height={toolVirtualRows.paddingBottom} /> : null}
                     {!toolsLoading && filteredTools.length === 0 ? (
-                      <TableEmptyRow colSpan={5}>
+                      <TableEmptyRow colSpan={6}>
                         {tools.length === 0 ? t("table.emptyTools") : t("table.emptyFilteredTools")}
                       </TableEmptyRow>
                     ) : null}
@@ -990,6 +1102,133 @@ export function AdminToolsPage() {
 }`}
                     onChange={(event) => setServerForm((prev) => ({ ...prev, headersJSON: event.target.value }))}
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">{t("serverDialog.requestTimeoutMS")}</p>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={600000}
+                    step={1000}
+                    value={serverForm.requestTimeoutMS}
+                    placeholder={t("serverDialog.requestTimeoutPlaceholder")}
+                    onChange={(event) => setServerForm((prev) => ({ ...prev, requestTimeoutMS: event.target.value }))}
+                  />
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {t("serverDialog.requestTimeoutHint")}
+                  </p>
+                </div>
+
+                <div className="space-y-3 border-t border-border/60 pt-4">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-foreground">{t("serverDialog.userAssertionSection")}</p>
+                    <p className="text-xs text-muted-foreground">{t("serverDialog.userAssertionMode")}</p>
+                    <Select
+                      value={serverForm.userAssertionMode}
+                      onValueChange={(value) => {
+                        if (isUserAssertionMode(value)) {
+                          setServerForm((prev) => ({ ...prev, userAssertionMode: value }));
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{t("serverDialog.userAssertionModeNone")}</SelectItem>
+                        <SelectItem value="signed_jwt">{t("serverDialog.userAssertionModeSignedJWT")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {serverForm.userAssertionMode === "signed_jwt" ? (
+                    <div className="space-y-3 rounded-md border border-border/60 bg-muted/20 p-3">
+                      <Alert className="border-amber-500/40 bg-amber-500/10 py-2.5 text-amber-800 dark:text-amber-200">
+                        <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+                        <AlertDescription className="text-[11px] leading-5 text-current">
+                          {t("serverDialog.userAssertionSecurityCaution")}
+                        </AlertDescription>
+                      </Alert>
+
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("serverDialog.userAssertionAudience")}</p>
+                        <Input
+                          value={serverForm.userAssertionAudience}
+                          placeholder={t("serverDialog.userAssertionAudiencePlaceholder")}
+                          onChange={(event) => setServerForm((prev) => ({ ...prev, userAssertionAudience: event.target.value }))}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs text-muted-foreground">{t("serverDialog.userAssertionProviderSlugs")}</p>
+                        <div className="flex gap-1.5">
+                          <Input
+                            value={providerSlugDraft}
+                            placeholder={t("serverDialog.userAssertionProviderSlugsPlaceholder")}
+                            onChange={(event) => setProviderSlugDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === ",") {
+                                event.preventDefault();
+                                commitProviderSlugDraft();
+                              }
+                            }}
+                            onBlur={commitProviderSlugDraft}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={commitProviderSlugDraft}
+                            disabled={!providerSlugDraft.trim()}
+                          >
+                            {t("serverDialog.userAssertionAddSlug")}
+                          </Button>
+                        </div>
+                        {serverForm.userAssertionProviderSlugs.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {serverForm.userAssertionProviderSlugs.map((slug) => (
+                              <Badge key={slug} variant="secondary" className="gap-1 pr-1 font-mono text-[11px]">
+                                <span>{slug}</span>
+                                <button
+                                  type="button"
+                                  className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  aria-label={t("serverDialog.userAssertionRemoveSlug", { slug })}
+                                  onClick={() => removeProviderSlug(slug)}
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
+                        <p className="text-[11px] leading-4 text-muted-foreground">
+                          {t("serverDialog.userAssertionProviderSlugsHint")}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">{t("serverDialog.jwksURL")}</p>
+                        <div className="flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2.5 py-1.5">
+                          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground/90">
+                            {jwksEndpointURL}
+                          </code>
+                          <CopyActionButton
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            value={jwksEndpointURL}
+                            messages={{ copied: t("toast.jwksCopied"), failed: t("toast.copyFailed") }}
+                          >
+                            {tActions("copy")}
+                          </CopyActionButton>
+                        </div>
+                        <p className="text-[11px] leading-4 text-muted-foreground">
+                          {t("serverDialog.jwksURLHint")}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 

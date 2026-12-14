@@ -5,6 +5,7 @@
 export { AdminAccessGate } from "@/features/admin/components/admin-access-gate";
 export { AdminShell } from "@/features/admin/components/admin-shell";
 export { AdminAboutPage } from "@/features/admin/components/sections/about/admin-about";
+export { AdminAgentRuntimePage } from "@/features/admin/components/sections/agent-runtime/admin-agent-runtime";
 export { AdminAnnouncementsPage } from "@/features/admin/components/sections/announcements/admin-announcements";
 export { AdminBillingPage } from "@/features/admin/components/sections/billing/admin-billing";
 export { AdminContentModerationPage } from "@/features/admin/components/sections/content-moderation/admin-content-moderation";

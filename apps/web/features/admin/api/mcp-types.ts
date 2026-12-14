@@ -12,6 +12,7 @@ import type {
 
 export type AdminMCPServerDTO = ServerResponse;
 export type AdminMCPServerPayload = CreateServerRequest;
+export type AdminMCPUserAssertionMode = NonNullable<CreateServerRequest["userAssertionMode"]>;
 export type AdminMCPServerListResponse = ServerListResponse;
 export type AdminMCPServerDataResponse = ServerDataResponse;
 export type AdminMCPToolListResponse = ToolListResponse;
