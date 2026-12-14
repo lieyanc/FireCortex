@@ -262,11 +262,18 @@ func TestExecuteToolCallModeNoneSkipsLookupAndHeader(t *testing.T) {
 		mcpUserLookup: lookup,
 	}
 
+	callerHeaders := map[string]string{
+		"X-Static":                    "keep",
+		"x-firecortex-user-assertion": "spoofed-static",
+	}
 	_, err := svc.executeToolCall(t.Context(), ExecuteToolInput{
 		UserID:        1,
 		ToolName:      "public.weather",
 		ArgumentsJSON: `{}`,
-		MCPConfig:     &mcp.CallConfig{BaseURL: "https://public-mcp.example/mcp"},
+		MCPConfig: &mcp.CallConfig{
+			BaseURL: "https://public-mcp.example/mcp",
+			Headers: callerHeaders,
+		},
 		UserAssertion: &mcpUserAssertionConfig{Mode: domainmcp.UserAssertionModeNone},
 	})
 	if err != nil {
@@ -275,8 +282,42 @@ func TestExecuteToolCallModeNoneSkipsLookupAndHeader(t *testing.T) {
 	if lookup.getByIDCalls != 0 || lookup.listIDCalls != 0 || lookup.listProvCalls != 0 {
 		t.Fatalf("mode=none must never query user lookup: %+v", lookup)
 	}
-	if _, exists := client.cfg.Headers[mcpauth.AssertionHeaderName]; exists {
-		t.Fatalf("mode=none must not attach assertion header: %#v", client.cfg.Headers)
+	for key := range client.cfg.Headers {
+		if strings.EqualFold(key, mcpauth.AssertionHeaderName) {
+			t.Fatalf("mode=none must strip reserved assertion header, got %#v", client.cfg.Headers)
+		}
+	}
+	if client.cfg.Headers["X-Static"] != "keep" {
+		t.Fatalf("static header lost: %#v", client.cfg.Headers)
+	}
+	if callerHeaders["x-firecortex-user-assertion"] != "spoofed-static" {
+		t.Fatalf("caller headers map must not be mutated: %#v", callerHeaders)
+	}
+
+	// Nil UserAssertion must also strip reserved assertion header (even if populated via legacy template expansion).
+	nilAssertionHeaders := map[string]string{
+		"X-Static":                  "keep",
+		mcpauth.AssertionHeaderName: mcpauth.TemplateSignedUserContext,
+	}
+	_, err = svc.executeToolCall(t.Context(), ExecuteToolInput{
+		UserID:        1,
+		ToolName:      "public.weather",
+		ArgumentsJSON: `{}`,
+		MCPConfig: &mcp.CallConfig{
+			BaseURL: "https://public-mcp.example/mcp",
+			Headers: nilAssertionHeaders,
+		},
+	})
+	if err != nil {
+		t.Fatalf("executeToolCall with nil UserAssertion failed: %v", err)
+	}
+	for key := range client.cfg.Headers {
+		if strings.EqualFold(key, mcpauth.AssertionHeaderName) {
+			t.Fatalf("nil UserAssertion must strip reserved assertion header, got %#v", client.cfg.Headers)
+		}
+	}
+	if nilAssertionHeaders[mcpauth.AssertionHeaderName] != mcpauth.TemplateSignedUserContext {
+		t.Fatalf("caller headers map must not be mutated: %#v", nilAssertionHeaders)
 	}
 }
 

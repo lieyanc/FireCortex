@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func generateTestEd25519Key(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey, string, string) {
@@ -423,5 +425,102 @@ func TestValidateEd25519PrivateKey(t *testing.T) {
 	}
 	if err := ValidateEd25519PrivateKey("not-base64!!!"); err == nil {
 		t.Fatal("expected invalid key string to be rejected")
+	}
+}
+
+func TestVerifyUserAssertionJWTRejectsMissingIATOrAudAndFiltersJWKSUseAndAlg(t *testing.T) {
+	_, priv, pemKey, _ := generateTestEd25519Key(t)
+	jwks, err := PublicJWKS(pemKey)
+	if err != nil {
+		t.Fatalf("PublicJWKS: %v", err)
+	}
+	now := time.Unix(1765010000, 0)
+
+	// Missing iat (omitted / 0) must be rejected even with valid signature.
+	noIATToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"iss":     DefaultAssertionIssuer,
+		"aud":     "https://campus-mcp.internal",
+		"exp":     now.Add(time.Minute).Unix(),
+		"jti":     "jti-no-iat",
+		"user_id": 10,
+		"role":    "user",
+	})
+	noIATSigned, err := noIATToken.SignedString([]byte("secret"))
+	if err != nil {
+		t.Fatalf("sign no-iat token: %v", err)
+	}
+	if _, err := VerifyUserAssertionJWT(noIATSigned, AssertionVerifyOptions{
+		SharedSecret: "secret",
+		Now:          now,
+	}); err == nil {
+		t.Fatal("expected token without iat claim to be rejected")
+	}
+
+	// Missing aud must be rejected even when ExpectedAudience is empty.
+	noAudToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"iss":     DefaultAssertionIssuer,
+		"iat":     now.Unix(),
+		"exp":     now.Add(time.Minute).Unix(),
+		"jti":     "jti-no-aud",
+		"user_id": 10,
+		"role":    "user",
+	})
+	noAudSigned, err := noAudToken.SignedString([]byte("secret"))
+	if err != nil {
+		t.Fatalf("sign no-aud token: %v", err)
+	}
+	if _, err := VerifyUserAssertionJWT(noAudSigned, AssertionVerifyOptions{
+		SharedSecret: "secret",
+		Now:          now,
+	}); err == nil {
+		t.Fatal("expected token without aud claim to be rejected")
+	}
+
+	// JWK filtering per RFC 7517: skip non-sig use or non-EdDSA alg entries.
+	validEdToken, err := SignUserAssertionJWT(AssertionSignerConfig{
+		Ed25519PrivateKey: pemKey,
+	}, UserAssertionClaims{
+		Audience: "https://campus-mcp.internal",
+		IssuedAt: now.Unix(),
+		JTI:      "jti-jwk-filter",
+		UserID:   10,
+		Role:     "user",
+	})
+	if err != nil {
+		t.Fatalf("sign valid EdDSA token: %v", err)
+	}
+
+	encKey := jwks.Keys[0]
+	encKey.Use = "enc"
+	if _, err := VerifyUserAssertionJWT(validEdToken, AssertionVerifyOptions{
+		JWKS: &JWKS{Keys: []JWK{encKey}},
+		Now:  now,
+	}); err == nil {
+		t.Fatal("expected JWK with use=enc to be ignored during verification")
+	}
+
+	wrongAlgKey := jwks.Keys[0]
+	wrongAlgKey.Alg = "RS256"
+	if _, err := VerifyUserAssertionJWT(validEdToken, AssertionVerifyOptions{
+		JWKS: &JWKS{Keys: []JWK{wrongAlgKey}},
+		Now:  now,
+	}); err == nil {
+		t.Fatal("expected JWK with alg=RS256 to be ignored during verification")
+	}
+
+	// Omitted use and alg on a valid OKP Ed25519 JWK remains accepted.
+	minimalKey := jwks.Keys[0]
+	minimalKey.Use = ""
+	minimalKey.Alg = ""
+	if _, err := VerifyUserAssertionJWT(validEdToken, AssertionVerifyOptions{
+		JWKS: &JWKS{Keys: []JWK{minimalKey}},
+		Now:  now,
+	}); err != nil {
+		t.Fatalf("expected valid OKP Ed25519 JWK with omitted use/alg to verify, got %v", err)
+	}
+
+	// Sanity-check key matches private key used above.
+	if len(priv) != ed25519.PrivateKeySize {
+		t.Fatal("unexpected key length")
 	}
 }

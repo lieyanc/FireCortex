@@ -436,10 +436,19 @@ func VerifyUserAssertionJWT(tokenString string, opts AssertionVerifyOptions) (*U
 	if strings.TrimSpace(claims.Issuer) != expectedIssuer {
 		return nil, fmt.Errorf("unexpected issuer %q", claims.Issuer)
 	}
+	if strings.TrimSpace(claims.Audience) == "" {
+		return nil, errors.New("missing aud claim")
+	}
 	if expectedAud := strings.TrimSpace(opts.ExpectedAudience); expectedAud != "" {
 		if strings.TrimSpace(claims.Audience) != expectedAud {
 			return nil, fmt.Errorf("unexpected audience %q", claims.Audience)
 		}
+	}
+	if claims.IssuedAt <= 0 {
+		return nil, errors.New("missing iat claim")
+	}
+	if claims.IssuedAt > now.Unix() {
+		return nil, errors.New("user assertion token issued in the future")
 	}
 	if claims.UserID == 0 {
 		return nil, errors.New("missing user_id claim")
@@ -484,6 +493,12 @@ func collectEd25519PublicKeys(explicit map[string]ed25519.PublicKey, jwks *JWKS)
 	if jwks != nil {
 		for _, item := range jwks.Keys {
 			if item.Kty != "OKP" || item.Crv != "Ed25519" {
+				continue
+			}
+			if use := strings.TrimSpace(item.Use); use != "" && use != "sig" {
+				continue
+			}
+			if alg := strings.TrimSpace(item.Alg); alg != "" && alg != AssertionAlgorithmEdDSA {
 				continue
 			}
 			rawPub, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(item.X))

@@ -471,8 +471,14 @@ func (s *Service) normalizeServerInput(input ServerInput, requireToken bool) (Se
 	if headersJSON == "" {
 		headersJSON = "{}"
 	}
-	if _, err = parseHeadersJSON(headersJSON); err != nil {
+	parsedHeaders, err := parseHeadersJSON(headersJSON)
+	if err != nil {
 		return ServerInput{}, ErrInvalidServerHeaders
+	}
+	for key := range parsedHeaders {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			return ServerInput{}, ErrInvalidServerHeaders
+		}
 	}
 	var userAssertionMode *string
 	if input.UserAssertionMode != nil {

@@ -150,6 +150,15 @@ func TestCreateAndUpdateServerValidatesPhase0Fields(t *testing.T) {
 			t.Fatalf("expected timeout %d to be valid, got %v", validTimeout, err)
 		}
 	}
+
+	// Reserved X-FireCortex-User-Assertion header in static HeadersJSON must be rejected.
+	if _, err := svc.CreateServer(t.Context(), ServerInput{
+		Name:        "bad-header",
+		BaseURL:     "https://campus-mcp.internal/mcp",
+		HeadersJSON: `{"x-firecortex-user-assertion":"spoofed"}`,
+	}); !errors.Is(err, ErrInvalidServerHeaders) {
+		t.Fatalf("expected ErrInvalidServerHeaders for reserved assertion header, got %v", err)
+	}
 }
 
 func TestUpdateToolPassesRequiresApproval(t *testing.T) {

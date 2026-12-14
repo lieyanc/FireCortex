@@ -116,11 +116,11 @@ func (s *Service) applySignedUserAssertion(
 	input ExecuteToolInput,
 ) (mcp.CallConfig, error) {
 	if input.UserAssertion == nil {
-		return base, nil
+		return stripUserAssertionHeader(base), nil
 	}
 	mode := strings.ToLower(strings.TrimSpace(input.UserAssertion.Mode))
 	if mode == "" || mode == domainmcp.UserAssertionModeNone {
-		return base, nil
+		return stripUserAssertionHeader(base), nil
 	}
 	if mode != domainmcp.UserAssertionModeSignedJWT {
 		return mcp.CallConfig{}, fmt.Errorf("unsupported mcp user assertion mode %q", input.UserAssertion.Mode)
@@ -176,6 +176,31 @@ func (s *Service) applySignedUserAssertion(
 	expanded[mcpauth.AssertionHeaderName] = token
 	base.Headers = expanded
 	return base, nil
+}
+
+func stripUserAssertionHeader(base mcp.CallConfig) mcp.CallConfig {
+	if len(base.Headers) == 0 {
+		return base
+	}
+	hasAssertion := false
+	for key := range base.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			hasAssertion = true
+			break
+		}
+	}
+	if !hasAssertion {
+		return base
+	}
+	filtered := make(map[string]string, len(base.Headers)-1)
+	for key, value := range base.Headers {
+		if strings.EqualFold(strings.TrimSpace(key), mcpauth.AssertionHeaderName) {
+			continue
+		}
+		filtered[key] = value
+	}
+	base.Headers = filtered
+	return base
 }
 
 func (s *Service) resolveUserAssertionSubject(
