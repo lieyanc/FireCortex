@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -240,6 +241,89 @@ func TestGVisorLifecycleWithMockRunner(t *testing.T) {
 		if !slices.Contains(c.Args, "--network=none") {
 			t.Fatalf("expected --network=none on every runsc call, got %v", c.Args)
 		}
+	}
+}
+
+func TestGVisorAndNSJailFailClosedAndWorkdirDefense(t *testing.T) {
+	dataDir := t.TempDir()
+	wsDir := filepath.Join(dataDir, "workspaces", "u1")
+	if err := os.MkdirAll(wsDir, 0o750); err != nil {
+		t.Fatalf("mkdir ws: %v", err)
+	}
+	ctx := context.Background()
+
+	// 1. gVisor: fail-closed on non-ExitError spawn failure, persist backend choice, workdir escape defense, mirror proxy env.
+	sockPath := filepath.Join(dataDir, "fake-containerd.sock")
+	if err := os.WriteFile(sockPath, nil, 0o600); err != nil {
+		t.Fatalf("write fake sock: %v", err)
+	}
+	gvRunner := &recordingRunner{
+		handler: func(_ context.Context, spec CommandSpec) CommandResult {
+			if slices.Contains(spec.Args, "exec") {
+				return CommandResult{ExitCode: -1, Err: exec.ErrNotFound}
+			}
+			return CommandResult{ExitCode: 0}
+		},
+	}
+	gvRT := NewGVisorRuntime(Config{
+		Driver:           DriverGVisor,
+		DataDir:          dataDir,
+		ContainerdSocket: sockPath,
+		MirrorProxy: MirrorProxyConfig{
+			Enabled:        true,
+			HostSocketPath: "/run/sandboxd/mirror-host.sock",
+		},
+		Runner: gvRunner,
+	})
+	gvSbx, err := gvRT.CreateBound(ctx, CreateOptions{SandboxID: "sbx-fc-1", UserID: "u1", WorkspaceDir: wsDir})
+	if err != nil {
+		t.Fatalf("CreateBound gvisor: %v", err)
+	}
+	// Reject traversal workdir directly at runtime layer.
+	if _, err := gvSbx.Exec(ctx, ExecRequest{Command: "pwd", Workdir: "../../etc"}); !errors.Is(err, wsfs.ErrSymlinkEscape) {
+		t.Fatalf("expected ErrSymlinkEscape for gVisor ../ workdir, got %v", err)
+	}
+	// Fail closed when exec binary fails to spawn (not *exec.ExitError).
+	if _, err := gvSbx.Exec(ctx, ExecRequest{Command: "echo hi"}); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("expected exec.ErrNotFound propagated fail-closed, got %v", err)
+	}
+	// Remove socket file AFTER start: Destroy must still use ctr (persisted usingContainerd=true).
+	_ = os.Remove(sockPath)
+	_ = gvSbx.Destroy(ctx)
+
+	var sawMirrorEnv bool
+	for _, c := range gvRunner.calls {
+		if c.Name != defaultCtrBinary {
+			t.Fatalf("expected all lifecycle calls to stay on ctr after socket removal, got %s %v", c.Name, c.Args)
+		}
+		if slices.Contains(c.Args, "SANDBOXD_MIRROR_PROXY_SOCKET="+defaultMirrorSandboxSocket) {
+			sawMirrorEnv = true
+		}
+	}
+	if !sawMirrorEnv {
+		t.Fatalf("expected SANDBOXD_MIRROR_PROXY_SOCKET passed to gVisor exec env")
+	}
+
+	// 2. nsjail: fail-closed on spawn failure & reject ../ workdir.
+	nsRunner := &recordingRunner{
+		handler: func(_ context.Context, _ CommandSpec) CommandResult {
+			return CommandResult{ExitCode: -1, Err: exec.ErrNotFound}
+		},
+	}
+	nsRT := NewNSJailRuntime(Config{
+		Driver:  DriverNSJail,
+		DataDir: dataDir,
+		Runner:  nsRunner,
+	})
+	nsSbx, err := nsRT.CreateBound(ctx, CreateOptions{SandboxID: "sbx-ns-1", UserID: "u1", WorkspaceDir: wsDir})
+	if err != nil {
+		t.Fatalf("CreateBound nsjail: %v", err)
+	}
+	if _, err := nsSbx.Exec(ctx, ExecRequest{Command: "pwd", Workdir: "../escape"}); !errors.Is(err, wsfs.ErrSymlinkEscape) {
+		t.Fatalf("expected ErrSymlinkEscape for nsjail ../ workdir, got %v", err)
+	}
+	if _, err := nsSbx.Exec(ctx, ExecRequest{Command: "echo hi"}); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("expected exec.ErrNotFound propagated fail-closed from nsjail, got %v", err)
 	}
 }
 

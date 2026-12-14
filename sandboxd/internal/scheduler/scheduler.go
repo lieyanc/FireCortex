@@ -165,7 +165,6 @@ type lease struct {
 	createdAt        time.Time
 	lastUsedAt       time.Time
 	idleSince        time.Time
-	pendingSameSess  int
 }
 
 type waiter struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path"
 	"sort"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	wsfs "github.com/lieyanc/FireCortex/sandboxd/internal/fs"
 )
 
 const defaultNSJailBinary = "nsjail"
@@ -103,8 +106,8 @@ func (r *NSJailRuntime) BuildArgs(workspaceDir string, limits ResourceLimits, re
 	cpuMSPerSec := max(100, int(limits.CPUCores*1000))
 
 	cwd := "/workspace"
-	if req.Workdir != "" && req.Workdir != "." {
-		cwd = path.Join("/workspace", req.Workdir)
+	if _, normWorkdir, err := wsfs.NormalizeWorkspacePath(req.Workdir, true); err == nil && normWorkdir != "" {
+		cwd = path.Join("/workspace", normWorkdir)
 	}
 
 	tmpfsSpec := fmt.Sprintf("none:/tmp:tmpfs:nosuid,nodev,mode=1777,%s,nr_inodes=%d",
@@ -140,13 +143,21 @@ func (r *NSJailRuntime) BuildArgs(workspaceDir string, limits ResourceLimits, re
 		args = append(args, "-R", r.mirrorProxy.HostSocketPath+":"+sandboxSock)
 	}
 
-	envList := SanitizeEnv(map[string]string{
+	baseEnv := map[string]string{
 		"PATH":   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"HOME":   "/workspace",
 		"TMPDIR": "/tmp",
 		"LANG":   "C.UTF-8",
 		"LC_ALL": "C.UTF-8",
-	}, req.Env)
+	}
+	if r.mirrorProxy.Enabled && strings.TrimSpace(r.mirrorProxy.HostSocketPath) != "" {
+		sandboxSock := r.mirrorProxy.SandboxSocket
+		if sandboxSock == "" {
+			sandboxSock = defaultMirrorSandboxSocket
+		}
+		baseEnv["SANDBOXD_MIRROR_PROXY_SOCKET"] = sandboxSock
+	}
+	envList := SanitizeEnv(baseEnv, req.Env)
 	sort.Strings(envList)
 	for _, kv := range envList {
 		args = append(args, "--env", kv)
@@ -210,6 +221,10 @@ func (s *nsjailSandbox) BindWorkspace(_ context.Context, userID, workspaceDir st
 }
 
 func (s *nsjailSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult, error) {
+	if _, _, err := wsfs.NormalizeWorkspacePath(req.Workdir, true); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	if s.destroyed {
 		s.mu.Unlock()
@@ -254,6 +269,12 @@ func (s *nsjailSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult,
 	stdoutStr, stdoutTrunc := stdoutBuf.Result()
 	stderrStr, stderrTrunc := stderrBuf.Result()
 	timedOut := errors.Is(execCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	if !timedOut && ctx.Err() == nil && cmdRes.Err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(cmdRes.Err, &exitErr) {
+			return nil, fmt.Errorf("exec nsjail sandbox %s: %w", s.id, cmdRes.Err)
+		}
+	}
 	oomKilled := !timedOut && ctx.Err() == nil && (cmdRes.ExitCode == 137 || strings.Contains(strings.ToLower(stderrStr), "out of memory"))
 
 	if cmdRes.ResourceUsage.PeakMemoryBytes > 0 {

@@ -14,6 +14,7 @@ var (
 	ErrNotFound                = errors.New("entry not found")
 	ErrIsDirectory             = errors.New("path is a directory")
 	ErrNotDirectory            = errors.New("path is not a directory")
+	ErrNotRegularFile          = errors.New("path is not a regular file")
 	ErrDirectoryNotEmpty       = errors.New("directory is not empty")
 	ErrProjectQuotaUnsupported = errors.New("filesystem project quota unsupported")
 )

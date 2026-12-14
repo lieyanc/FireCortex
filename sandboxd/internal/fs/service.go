@@ -502,7 +502,18 @@ func (s *Service) ReadFile(ctx context.Context, userID, reqPath string, offset, 
 	}
 	defer root.Close()
 
-	f, err := root.Open(rel)
+	preInfo, err := root.Stat(rel)
+	if err != nil {
+		return nil, s.mapRootErr(ctx, userID, reqPath, err)
+	}
+	if preInfo.IsDir() {
+		return nil, fmt.Errorf("%w: %s", ErrIsDirectory, display)
+	}
+	if !preInfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s", ErrNotRegularFile, display)
+	}
+
+	f, err := root.OpenFile(rel, os.O_RDONLY|openNonBlockFlag, 0)
 	if err != nil {
 		return nil, s.mapRootErr(ctx, userID, reqPath, err)
 	}
@@ -514,6 +525,9 @@ func (s *Service) ReadFile(ctx context.Context, userID, reqPath string, offset, 
 	}
 	if info.IsDir() {
 		return nil, fmt.Errorf("%w: %s", ErrIsDirectory, display)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s", ErrNotRegularFile, display)
 	}
 
 	totalSize := info.Size()
@@ -588,21 +602,32 @@ func (s *Service) WriteFile(ctx context.Context, userID, reqPath string, content
 	existingInfo, lstatErr := root.Lstat(rel)
 	if lstatErr == nil {
 		if existingInfo.Mode()&iofs.ModeSymlink != 0 {
-			// Verify whether symlink escapes root; refuse writing through escaping symlinks.
-			if _, statErr := root.Stat(rel); statErr != nil && isRootEscapeError(statErr) {
-				return nil, s.recordSymlinkRejection(ctx, userID, reqPath, statErr.Error())
-			}
-			// Also check target size if symlink stays inside root.
-			if targetInfo, statErr := root.Stat(rel); statErr == nil {
+			// Follow symlink strictly within os.Root to validate escape, special files, and dangling target.
+			targetInfo, statErr := root.Stat(rel)
+			if statErr != nil {
+				if isRootEscapeError(statErr) {
+					return nil, s.recordSymlinkRejection(ctx, userID, reqPath, statErr.Error())
+				}
+				if errors.Is(statErr, os.ErrNotExist) {
+					// Writing through a dangling internal symlink creates a new target file inode.
+					deltaBytes = int64(len(content))
+					deltaInodes++
+				} else {
+					return nil, s.mapRootErr(ctx, userID, reqPath, statErr)
+				}
+			} else {
 				if targetInfo.IsDir() {
 					return nil, fmt.Errorf("%w: %s", ErrIsDirectory, display)
 				}
+				if !targetInfo.Mode().IsRegular() {
+					return nil, fmt.Errorf("%w: %s", ErrNotRegularFile, display)
+				}
 				deltaBytes = int64(len(content)) - targetInfo.Size()
-			} else {
-				deltaBytes = int64(len(content))
 			}
 		} else if existingInfo.IsDir() {
 			return nil, fmt.Errorf("%w: %s", ErrIsDirectory, display)
+		} else if !existingInfo.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: %s", ErrNotRegularFile, display)
 		} else {
 			deltaBytes = int64(len(content)) - existingInfo.Size()
 		}
@@ -624,15 +649,23 @@ func (s *Service) WriteFile(ctx context.Context, userID, reqPath string, content
 
 	if newDirInodes > 0 {
 		if err := root.MkdirAll(parentDir, 0o750); err != nil {
-			s.quota.Release(userID, deltaBytes, deltaInodes)
+			_, _ = s.quota.SyncFromRoot(userID, root)
 			return nil, s.mapRootErr(ctx, userID, reqPath, err)
 		}
 	}
 
-	f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|openNonBlockFlag, 0o640)
 	if err != nil {
-		s.quota.Release(userID, deltaBytes, deltaInodes)
+		_, _ = s.quota.SyncFromRoot(userID, root)
 		return nil, s.mapRootErr(ctx, userID, reqPath, err)
+	}
+	if openInfo, statErr := f.Stat(); statErr != nil || !openInfo.Mode().IsRegular() {
+		_ = f.Close()
+		_, _ = s.quota.SyncFromRoot(userID, root)
+		if statErr != nil {
+			return nil, statErr
+		}
+		return nil, fmt.Errorf("%w: %s", ErrNotRegularFile, display)
 	}
 	_, writeErr := f.Write(content)
 	closeErr := f.Close()
@@ -780,7 +813,7 @@ func (s *Service) MoveEntry(ctx context.Context, userID, src, dst string) (*Move
 				return nil, err
 			}
 			if err := root.MkdirAll(dstParent, 0o750); err != nil {
-				s.quota.Release(userID, 0, missingDirs)
+				_, _ = s.quota.SyncFromRoot(userID, root)
 				return nil, s.mapRootErr(ctx, userID, dst, err)
 			}
 		}
@@ -1107,11 +1140,14 @@ func DiffSnapshots(before, after WorkspaceSnapshot) []ChangedArtifact {
 }
 
 func hashRootFile(root *os.Root, rel string) (uint64, bool) {
-	f, err := root.Open(rel)
+	f, err := root.OpenFile(rel, os.O_RDONLY|openNonBlockFlag, 0)
 	if err != nil {
 		return 0, false
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return 0, false
+	}
 	h := fnv.New64a()
 	if _, err := io.Copy(h, io.LimitReader(f, maxArtifactHashBytes+1)); err != nil {
 		return 0, false
@@ -1152,11 +1188,14 @@ func countMissingDirs(root *os.Root, dirRel string) (int64, error) {
 }
 
 func searchRegularFile(root *os.Root, rel, lowerQuery string, maxResults int, matches *[]SearchMatch, truncated *bool) error {
-	f, err := root.Open(rel)
+	f, err := root.OpenFile(rel, os.O_RDONLY|openNonBlockFlag, 0)
 	if err != nil {
 		return nil // skip unreadable files without aborting search
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
 
 	// Peek first 512 bytes to skip binary files containing NUL bytes.
 	var head [512]byte

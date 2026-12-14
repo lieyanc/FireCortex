@@ -29,11 +29,16 @@ const (
 	qXGetQuota = ('X' << 8) + 3
 	qXSetQLim  = ('X' << 8) + 4
 
-	// XFS quota field flags.
-	fsDQBHards = 1 << 2
-	fsDQBSofts = 1 << 3
-	fsDQIHards = 1 << 4
-	fsDQISofts = 1 << 5
+	// XFS quota types (from uapi/linux/dqblk_xfs.h).
+	xfsUserQuota  = 1 << 0
+	xfsProjQuota  = 1 << 1
+	xfsGroupQuota = 1 << 2
+
+	// XFS quota field flags (from uapi/linux/dqblk_xfs.h).
+	fsDQISofts = 1 << 0
+	fsDQIHards = 1 << 1
+	fsDQBSofts = 1 << 2
+	fsDQBHards = 1 << 3
 
 	// VFS quota valid flags (if_dqblk.dqb_valid).
 	qifBLimits = 1 << 0
@@ -214,7 +219,7 @@ func setXFSProjectQuota(dev string, projID uint32, maxBytes, maxInodes int64) er
 	blocks := uint64((maxBytes + xfsBlockBytes - 1) / xfsBlockBytes)
 	dq := fsDiskQuota{
 		Version:      1,
-		Flags:        1 << 2, // XFS_PROJ_QUOTA
+		Flags:        xfsProjQuota,
 		FieldMask:    fsDQBHards | fsDQBSofts | fsDQIHards | fsDQISofts,
 		ID:           projID,
 		BlkHardLimit: blocks,

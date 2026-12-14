@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/lieyanc/FireCortex/sandboxd/internal/audit"
@@ -460,4 +461,87 @@ func TestPluggableQuotaBackendAndSnapshots(t *testing.T) {
 			t.Fatalf("unexpected diff item %+v", ch)
 		}
 	}
+}
+
+func TestFIFOOpenDoSDefenseAndDanglingSymlinkQuota(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("FIFORejectedWithoutBlocking", func(t *testing.T) {
+		svc, _, _ := newTestService(t, 1<<20, 100, nil)
+		wsDir, err := svc.EnsureWorkspace("u-fifo")
+		if err != nil {
+			t.Fatalf("EnsureWorkspace: %v", err)
+		}
+		fifoPath := filepath.Join(wsDir, "hang.fifo")
+		if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
+			t.Fatalf("Mkfifo: %v", err)
+		}
+		if err := os.Symlink("hang.fifo", filepath.Join(wsDir, "link-to-fifo")); err != nil {
+			t.Fatalf("Symlink to fifo: %v", err)
+		}
+
+		// Direct and symlinked FIFO ReadFile/WriteFile must fail immediately with ErrNotRegularFile.
+		for _, target := range []string{"hang.fifo", "link-to-fifo"} {
+			if _, err := svc.ReadFile(ctx, "u-fifo", target, 0, 0); !errors.Is(err, ErrNotRegularFile) {
+				t.Fatalf("ReadFile(%q) expected ErrNotRegularFile, got %v", target, err)
+			}
+			if _, err := svc.WriteFile(ctx, "u-fifo", target, []byte("x"), false); !errors.Is(err, ErrNotRegularFile) {
+				t.Fatalf("WriteFile(%q) expected ErrNotRegularFile, got %v", target, err)
+			}
+		}
+		// SearchFiles and Snapshot must skip FIFOs cleanly without blocking.
+		if _, err := svc.SearchFiles(ctx, "u-fifo", "anything", "", 10); err != nil {
+			t.Fatalf("SearchFiles with fifo: %v", err)
+		}
+		if _, err := svc.Snapshot("u-fifo"); err != nil {
+			t.Fatalf("Snapshot with fifo: %v", err)
+		}
+	})
+
+	t.Run("DanglingSymlinkRespectsInodeQuotaAndRejectsLoops", func(t *testing.T) {
+		svc, _, _ := newTestService(t, 1<<20, 1, nil)
+		wsDir, err := svc.EnsureWorkspace("u-dangle")
+		if err != nil {
+			t.Fatalf("EnsureWorkspace: %v", err)
+		}
+		// Plant dangling internal symlink (uses 1 inode out of maxInodes=1).
+		if err := os.Symlink("new-target.txt", filepath.Join(wsDir, "dangling")); err != nil {
+			t.Fatalf("Symlink dangling: %v", err)
+		}
+		// Writing through dangling symlink would create new-target.txt (2nd inode > maxInodes=1) -> must reject!
+		_, err = svc.WriteFile(ctx, "u-dangle", "dangling", []byte("boom"), false)
+		var qerr *QuotaExceededError
+		if !errors.As(err, &qerr) || qerr.Resource != "inodes" {
+			t.Fatalf("expected inodes QuotaExceededError for dangling symlink write, got %v", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(wsDir, "new-target.txt")); !os.IsNotExist(statErr) {
+			t.Fatalf("target file should not have been created on quota rejection")
+		}
+
+		// With maxInodes=2, writing through dangling symlink succeeds and counts 2 inodes.
+		svc2, _, _ := newTestService(t, 1<<20, 2, nil)
+		wsDir2, err := svc2.EnsureWorkspace("u-dangle2")
+		if err != nil {
+			t.Fatalf("EnsureWorkspace 2: %v", err)
+		}
+		if err := os.Symlink("new-target.txt", filepath.Join(wsDir2, "dangling")); err != nil {
+			t.Fatalf("Symlink dangling 2: %v", err)
+		}
+		if _, err := svc2.WriteFile(ctx, "u-dangle2", "dangling", []byte("ok"), false); err != nil {
+			t.Fatalf("WriteFile through dangling symlink with budget: %v", err)
+		}
+		qInfo, err := svc2.GetQuota(ctx, "u-dangle2")
+		if err != nil || qInfo.UsedInodes != 2 || qInfo.UsedBytes != 2 {
+			t.Fatalf("expected usedInodes=2 usedBytes=2, got %+v err=%v", qInfo, err)
+		}
+
+		// Symlink loop must fail cleanly instead of being treated as a dangling symlink.
+		svcLoop, _, _ := newTestService(t, 1<<20, 10, nil)
+		wsLoop, _ := svcLoop.EnsureWorkspace("u-loop")
+		_ = os.Symlink("b", filepath.Join(wsLoop, "a"))
+		_ = os.Symlink("a", filepath.Join(wsLoop, "b"))
+		if _, err := svcLoop.WriteFile(ctx, "u-loop", "a", []byte("x"), false); err == nil {
+			t.Fatalf("expected symlink loop write to fail")
+		}
+	})
 }

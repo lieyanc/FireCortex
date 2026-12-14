@@ -479,6 +479,8 @@ func mapError(err error) (status int, code string, message string) {
 		return http.StatusBadRequest, "is_directory", err.Error()
 	case errors.Is(err, wsfs.ErrNotDirectory):
 		return http.StatusBadRequest, "not_directory", err.Error()
+	case errors.Is(err, wsfs.ErrNotRegularFile):
+		return http.StatusBadRequest, "not_regular_file", err.Error()
 	case errors.Is(err, wsfs.ErrDirectoryNotEmpty):
 		return http.StatusBadRequest, "directory_not_empty", err.Error()
 	case errors.Is(err, wsfs.ErrNotFound):

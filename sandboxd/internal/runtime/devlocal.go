@@ -164,6 +164,7 @@ func (s *devLocalSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResul
 	cmd.Env = envList
 	cmd.Stdout = stdoutBuf
 	cmd.Stderr = stderrBuf
+	cmd.WaitDelay = 200 * time.Millisecond
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	start := time.Now()
@@ -201,8 +202,21 @@ func (s *devLocalSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResul
 		} else {
 			killedByCancel = true
 		}
+		// Repeatedly SIGKILL the entire process group until cmd.Wait returns so any child
+		// forked concurrently with the first signal cannot survive holding pipe FDs open.
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-		waitErr = <-waitDone
+		killTicker := time.NewTicker(15 * time.Millisecond)
+		defer killTicker.Stop()
+	killLoop:
+		for {
+			select {
+			case waitErr = <-waitDone:
+				break killLoop
+			case <-killTicker.C:
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			}
+		}
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 	}
 
 	s.mu.Lock()

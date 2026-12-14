@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	wsfs "github.com/lieyanc/FireCortex/sandboxd/internal/fs"
 )
 
 const (
@@ -543,15 +546,16 @@ type gvisorSandbox struct {
 	rt *GVisorRuntime
 	id string
 
-	mu           sync.Mutex
-	userID       string
-	workspaceDir string
-	bundleDir    string
-	configPath   string
-	limits       ResourceLimits
-	started      bool
-	destroyed    bool
-	memBytes     atomic.Int64
+	mu              sync.Mutex
+	userID          string
+	workspaceDir    string
+	bundleDir       string
+	configPath      string
+	limits          ResourceLimits
+	started         bool
+	usingContainerd bool
+	destroyed       bool
+	memBytes        atomic.Int64
 }
 
 func (s *gvisorSandbox) ID() string          { return s.id }
@@ -604,6 +608,7 @@ func (s *gvisorSandbox) ensureStartedLocked(ctx context.Context) error {
 		if res.Err != nil {
 			return fmt.Errorf("containerd start sandbox %s: %w", s.id, res.Err)
 		}
+		s.usingContainerd = true
 		s.started = true
 		return nil
 	}
@@ -616,11 +621,17 @@ func (s *gvisorSandbox) ensureStartedLocked(ctx context.Context) error {
 	if res := s.rt.runner.Run(ctx, CommandSpec{Name: s.rt.runscBinary, Args: startArgs}); res.Err != nil {
 		return fmt.Errorf("runsc start %s: %w", s.id, res.Err)
 	}
+	s.usingContainerd = false
 	s.started = true
 	return nil
 }
 
 func (s *gvisorSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult, error) {
+	_, normWorkdir, err := wsfs.NormalizeWorkspacePath(req.Workdir, true)
+	if err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	if s.destroyed {
 		s.mu.Unlock()
@@ -631,10 +642,7 @@ func (s *gvisorSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult,
 		return nil, err
 	}
 	limits := s.limits
-	useContainerd := false
-	if _, err := os.Stat(s.rt.containerdSocket); err == nil {
-		useContainerd = true
-	}
+	useContainerd := s.usingContainerd
 	s.mu.Unlock()
 
 	timeout := req.Timeout
@@ -645,17 +653,21 @@ func (s *gvisorSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult,
 	defer cancel()
 
 	cwd := "/workspace"
-	if req.Workdir != "" && req.Workdir != "." {
-		cwd = path.Join("/workspace", req.Workdir)
+	if normWorkdir != "" {
+		cwd = path.Join("/workspace", normWorkdir)
 	}
 
-	envList := SanitizeEnv(map[string]string{
+	baseEnv := map[string]string{
 		"PATH":   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"HOME":   "/workspace",
 		"TMPDIR": "/tmp",
 		"LANG":   "C.UTF-8",
 		"LC_ALL": "C.UTF-8",
-	}, req.Env)
+	}
+	if s.rt.mirrorProxy.Enabled && strings.TrimSpace(s.rt.mirrorProxy.HostSocketPath) != "" {
+		baseEnv["SANDBOXD_MIRROR_PROXY_SOCKET"] = s.rt.mirrorProxy.SandboxSocket
+	}
+	envList := SanitizeEnv(baseEnv, req.Env)
 	sort.Strings(envList)
 
 	stdoutBuf := NewLimitedCaptureWriter(limits.MaxOutputBytes, req.OnStdout)
@@ -708,6 +720,11 @@ func (s *gvisorSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult,
 		killCtx, killCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = s.Kill(killCtx)
 		killCancel()
+	} else if cmdRes.Err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(cmdRes.Err, &exitErr) {
+			return nil, fmt.Errorf("exec gvisor sandbox %s: %w", s.id, cmdRes.Err)
+		}
 	}
 
 	stdoutStr, stdoutTrunc := stdoutBuf.Result()
@@ -734,11 +751,12 @@ func (s *gvisorSandbox) Exec(ctx context.Context, req ExecRequest) (*ExecResult,
 func (s *gvisorSandbox) Kill(ctx context.Context) error {
 	s.mu.Lock()
 	started := s.started
+	useContainerd := s.usingContainerd
 	s.mu.Unlock()
 	if !started {
 		return nil
 	}
-	if _, err := os.Stat(s.rt.containerdSocket); err == nil {
+	if useContainerd {
 		_ = s.rt.runner.Run(ctx, CommandSpec{
 			Name: s.rt.ctrBinary,
 			Args: []string{
@@ -762,12 +780,13 @@ func (s *gvisorSandbox) Destroy(ctx context.Context) error {
 	}
 	s.destroyed = true
 	started := s.started
+	useContainerd := s.usingContainerd
 	bundleDir := s.bundleDir
 	s.mu.Unlock()
 
 	if started {
 		_ = s.Kill(ctx)
-		if _, err := os.Stat(s.rt.containerdSocket); err == nil {
+		if useContainerd {
 			_ = s.rt.runner.Run(ctx, CommandSpec{
 				Name: s.rt.ctrBinary,
 				Args: []string{
