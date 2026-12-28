@@ -169,15 +169,16 @@ storage:
 	}
 }
 
-func TestLoadMapsLegacyYAMLConfigFileEnv(t *testing.T) {
-	cleanupConfigEnv(t)
+func TestLoadMapsLegacyYAMLConfigPath(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, t.TempDir())
 	legacy := filepath.Join(dir, "firecortex.yml")
 	writeFile(t, legacy, "server:\n  http_port: \"6060\"\n")
-	t.Setenv("CONFIG_FILE", legacy)
 
-	cfg := mustLoad(t)
+	cfg, err := LoadFrom(legacy)
+	if err != nil {
+		t.Fatalf("LoadFrom(%s): %v", legacy, err)
+	}
 	want := filepath.Join(dir, "firecortex.json")
 	if cfg.ConfigFile != want || cfg.HTTPPort != "6060" {
 		t.Fatalf("expected %s with migrated port, got %s port %q", want, cfg.ConfigFile, cfg.HTTPPort)

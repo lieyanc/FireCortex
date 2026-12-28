@@ -1,4 +1,4 @@
-// Package secretrotation 在配置了旧主密钥（DATA_ENCRYPTION_KEYS_PREVIOUS）时，
+// Package secretrotation 在 config.json 配置了旧主密钥（security.data_encryption_keys_previous）时，
 // 于启动后在后台把存量密文改用当前主密钥重新加密，完成后旧主密钥即可移除。
 package secretrotation
 
@@ -93,7 +93,7 @@ func (s *Service) Run(ctx context.Context) {
 	started := s.now()
 	s.logger.Info("data_encryption_key_rotation_started",
 		zap.Int("previous_keys", s.keyring.PreviousKeyCount()),
-		zap.String("detail", "Re-encrypting stored secrets that were encrypted with a key in DATA_ENCRYPTION_KEYS_PREVIOUS so that they use DATA_ENCRYPTION_KEY."),
+		zap.String("detail", "Re-encrypting stored secrets that were encrypted with a key in security.data_encryption_keys_previous so that they use security.data_encryption_key."),
 	)
 
 	var total fieldResult
@@ -160,13 +160,13 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	if len(reasons) == 0 {
 		s.logger.Info("data_encryption_key_rotation_completed", append(fields,
-			zap.String("detail", "All stored secrets are encrypted with DATA_ENCRYPTION_KEY. DATA_ENCRYPTION_KEYS_PREVIOUS can now be removed; restart the server afterwards."),
+			zap.String("detail", "All stored secrets are encrypted with security.data_encryption_key. security.data_encryption_keys_previous can now be removed from config.json; restart the server afterwards."),
 		)...)
 		return
 	}
 	s.logger.Warn("data_encryption_key_rotation_incomplete", append(fields,
 		zap.Strings("reasons", reasons),
-		zap.String("detail", "Keep DATA_ENCRYPTION_KEYS_PREVIOUS configured until every reason above is resolved; removing it now makes the affected data unreadable."),
+		zap.String("detail", "Keep security.data_encryption_keys_previous configured in config.json until every reason above is resolved; removing it now makes the affected data unreadable."),
 	)...)
 }
 

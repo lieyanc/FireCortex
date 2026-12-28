@@ -226,7 +226,7 @@ func TestRunReencryptsEveryFieldWithTheCurrentKey(t *testing.T) {
 	if fields["reencrypted"] != int64(len(secretFields)+2) || fields["already_current"] != int64(len(secretFields)) || fields["failed"] != int64(0) {
 		t.Fatalf("summary = %v", fields)
 	}
-	if !strings.Contains(fields["detail"].(string), "DATA_ENCRYPTION_KEYS_PREVIOUS can now be removed") {
+	if !strings.Contains(fields["detail"].(string), "security.data_encryption_keys_previous can now be removed") {
 		t.Fatalf("detail = %q", fields["detail"])
 	}
 	if logs.FilterMessage("data_encryption_key_rotation_incomplete").Len() != 0 {
@@ -332,7 +332,7 @@ func TestStartDoesNothingWithoutPreviousKeys(t *testing.T) {
 	repo.mu.Lock()
 	defer repo.mu.Unlock()
 	if repo.calls != 0 {
-		t.Fatalf("rotation ran without DATA_ENCRYPTION_KEYS_PREVIOUS (%d calls)", repo.calls)
+		t.Fatalf("rotation ran without security.data_encryption_keys_previous (%d calls)", repo.calls)
 	}
 }
 

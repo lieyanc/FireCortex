@@ -16,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// DefaultConfigFile 是未设置 CONFIG_FILE 时读取的配置文件，相对进程工作目录。
+// DefaultConfigFile 是默认读取的配置文件，相对进程工作目录。
 const DefaultConfigFile = "config.json"
 
 // configTemplate 是完整的默认配置：配置文件不存在时据此释放，已有文件缺少的键据此补全。
@@ -196,10 +196,10 @@ func templateConfig() fileConfig {
 	return fc
 }
 
-// resolveConfigFile 返回配置文件路径：CONFIG_FILE 优先，否则为工作目录下的 config.json。
-// CONFIG_FILE 仍指向旧版 .yaml/.yml 时改用同目录同名的 .json，旧文件在首次启动时迁移。
-func resolveConfigFile() string {
-	path := strings.TrimSpace(os.Getenv("CONFIG_FILE"))
+// normalizeConfigPath 规范化配置文件路径；为空时使用工作目录下的 config.json。
+// 路径仍指向旧版 .yaml/.yml 时改用同目录同名的 .json，旧文件在首次启动时迁移。
+func normalizeConfigPath(path string) string {
+	path = strings.TrimSpace(path)
 	if path == "" {
 		return DefaultConfigFile
 	}
@@ -334,28 +334,48 @@ func randomSecret() string {
 
 // writeConfigFile 原子写入配置文件；文件含密钥，权限为 0600。
 func writeConfigFile(path string, data []byte) error {
+	return writePrivateFileAtomic(path, ".config-*.json", data)
+}
+
+// writePrivateFileAtomic 按 CreateTemp → Chmod(0600) → Write → Sync → Close → Rename → SyncDir
+// 原子写入包含密钥的私有文件，保证落盘期间不暴露权限且崩溃后不产生半写入文件。
+func writePrivateFileAtomic(path string, pattern string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir %s: %w", dir, err)
 	}
-	tmp, err := os.CreateTemp(dir, ".config-*.json")
+	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write config %s: %w", path, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write config %s: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("write config %s: %w", path, err)
+	}
+	cleanup = false
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync config dir %s: %w", dir, err)
 	}
 	return nil
 }

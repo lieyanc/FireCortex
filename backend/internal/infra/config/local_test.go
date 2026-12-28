@@ -8,7 +8,7 @@ import (
 )
 
 func TestApplyLocalModeSwitchesToLocalInfrastructureAndPassesProdValidation(t *testing.T) {
-	t.Setenv("CONFIG_FILE", filepath.Join(t.TempDir(), "config.json"))
+	chdir(t, t.TempDir())
 	dir := t.TempDir()
 	cfg := mustLoad(t)
 	if err := cfg.ApplyLocalMode(dir); err != nil {
@@ -42,7 +42,7 @@ func TestApplyLocalModeSwitchesToLocalInfrastructureAndPassesProdValidation(t *t
 }
 
 func TestApplyLocalModeGeneratesPerInstallSecretsOnce(t *testing.T) {
-	t.Setenv("CONFIG_FILE", filepath.Join(t.TempDir(), "config.json"))
+	chdir(t, t.TempDir())
 	dir := t.TempDir()
 	first := mustLoad(t)
 	if err := first.ApplyLocalMode(dir); err != nil {
@@ -73,7 +73,7 @@ func TestApplyLocalModeGeneratesPerInstallSecretsOnce(t *testing.T) {
 }
 
 func TestApplyLocalModeRejectsBadInput(t *testing.T) {
-	t.Setenv("CONFIG_FILE", filepath.Join(t.TempDir(), "config.json"))
+	chdir(t, t.TempDir())
 	cfg := mustLoad(t)
 	if err := cfg.ApplyLocalMode("relative/dir"); err == nil {
 		t.Fatal("relative data dir must be rejected")

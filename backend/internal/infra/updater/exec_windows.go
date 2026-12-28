@@ -2,11 +2,20 @@
 
 package updater
 
-import "errors"
+import (
+	"errors"
 
-// Windows cannot replace a running executable in place and is not a release target.
-const execSupported = false
+	"go.uber.org/zap"
+)
 
-func replaceProcess(string, []string, []string) error {
+func cleanupSuccessfulBackup(*zap.Logger) {}
+
+// TryRollbackFailedStartup is a no-op on Windows where in-place Go OTA is not supported.
+func TryRollbackFailedStartup() (bool, error) {
+	return false, nil
+}
+
+// Windows cannot replace a running executable in place and is not a server OTA target.
+func (u *Updater) replaceProcess(string, string, string) error {
 	return errors.New("self-update is not supported on windows")
 }

@@ -104,13 +104,10 @@ func loadOrCreateLocalSecrets(path string) (*LocalSecrets, error) {
 		if err != nil {
 			return nil, err
 		}
-		// 先写临时文件再改名，避免半写入的密钥文件被下次启动读到。
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, body, 0o600); err != nil {
+		// 按 CreateTemp → Chmod(0600) → Write → Sync → Close → Rename → SyncDir 原子写入，
+		// 避免半写入或权限过宽的密钥文件被下次启动读到。
+		if err := writePrivateFileAtomic(path, ".secrets-*.json", body); err != nil {
 			return nil, fmt.Errorf("local mode: write secrets: %w", err)
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			return nil, fmt.Errorf("local mode: commit secrets: %w", err)
 		}
 		return secrets, nil
 	default:

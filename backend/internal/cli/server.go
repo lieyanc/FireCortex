@@ -16,7 +16,7 @@ import (
 
 // 启动形态：
 //
-//	firecortex                        普通服务器，读 config.yaml / 环境变量
+//	firecortex                        普通服务器，读 ./config.json（或 --config 指定路径）
 //	firecortex --local --data-dir D   桌面 sidecar：SQLite + 本地存储，全部落在 D；
 //	                                  监听 127.0.0.1 随机端口，绑定成功后向 stdout 写一行
 //	                                  握手 JSON（见 Handoff），父进程据此得知端口与一次性登录授权凭证。
@@ -50,6 +50,7 @@ func run(args []string, handoffOut io.Writer) error {
 
 	fs := flag.NewFlagSet("firecortex", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
+	configFile := fs.String("config", "", "path to config.json (default: ./config.json)")
 	local := fs.Bool("local", false, "run as a desktop sidecar: SQLite + local storage, loopback only")
 	dataDir := fs.String("data-dir", "", "data directory for --local (required with --local)")
 	skipSetup := fs.Bool("skip-setup", false, "skip first-run Setup Mode and load config directly")
@@ -62,24 +63,23 @@ func run(args []string, handoffOut io.Writer) error {
 			return errors.New("--data-dir requires --local")
 		}
 		if !*skipSetup {
-			needsSetup, cfgPath, err := config.NeedsSetup()
+			needsSetup, cfgPath, err := config.NeedsSetup(*configFile)
 			if err != nil {
 				return err
 			}
 			if needsSetup {
-				setupCfg, err := config.LoadForSetup()
+				setupCfg, err := config.LoadForSetup(cfgPath)
 				if err != nil {
 					return err
 				}
 				return app.RunSetupMode(setupCfg, cfgPath)
 			}
 		}
-		instance, err := app.NewApp()
-		if err != nil {
-			return err
-		}
-		defer instance.Close()
-		return instance.Run()
+		return app.RunServer(app.Options{ConfigFile: *configFile})
+	}
+
+	if *configFile != "" {
+		return errors.New("--config cannot be combined with --local")
 	}
 
 	absDataDir, err := filepath.Abs(*dataDir)

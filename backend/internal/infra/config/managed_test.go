@@ -8,11 +8,10 @@ import (
 
 func TestNeedsSetupRules(t *testing.T) {
 	t.Run("fresh empty directory needs setup without writing config", func(t *testing.T) {
-		cleanupConfigEnv(t)
 		dir := t.TempDir()
 		chdir(t, dir)
 
-		needs, path, err := NeedsSetup()
+		needs, path, err := NeedsSetup("")
 		if err != nil {
 			t.Fatalf("NeedsSetup failed: %v", err)
 		}
@@ -28,10 +27,9 @@ func TestNeedsSetupRules(t *testing.T) {
 	})
 
 	t.Run("existing legacy config without bootstrap key skips setup", func(t *testing.T) {
-		cleanupConfigEnv(t)
 		useConfigFile(t, `{"server": {"http_port": "8080"}}`)
 
-		needs, _, err := NeedsSetup()
+		needs, _, err := NeedsSetup("")
 		if err != nil {
 			t.Fatalf("NeedsSetup failed: %v", err)
 		}
@@ -41,10 +39,9 @@ func TestNeedsSetupRules(t *testing.T) {
 	})
 
 	t.Run("explicit bootstrap completed false enters setup", func(t *testing.T) {
-		cleanupConfigEnv(t)
 		useConfigFile(t, `{"bootstrap": {"completed": false}}`)
 
-		needs, _, err := NeedsSetup()
+		needs, _, err := NeedsSetup("")
 		if err != nil {
 			t.Fatalf("NeedsSetup failed: %v", err)
 		}
@@ -53,27 +50,26 @@ func TestNeedsSetupRules(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit POSTGRES_DSN env skips setup on fresh directory", func(t *testing.T) {
-		cleanupConfigEnv(t)
+	t.Run("env vars do not bypass setup on fresh directory", func(t *testing.T) {
 		chdir(t, t.TempDir())
 		t.Setenv("POSTGRES_DSN", "postgres://user:pass@127.0.0.1:5432/firecortex?sslmode=disable")
+		t.Setenv("BOOTSTRAP_COMPLETED", "true")
 
-		needs, _, err := NeedsSetup()
+		needs, _, err := NeedsSetup("")
 		if err != nil {
 			t.Fatalf("NeedsSetup failed: %v", err)
 		}
-		if needs {
-			t.Fatal("expected POSTGRES_DSN env var to bypass setup mode")
+		if !needs {
+			t.Fatal("expected NeedsSetup=true regardless of env vars on fresh directory")
 		}
 	})
 
 	t.Run("legacy config.yaml skips setup for migration", func(t *testing.T) {
-		cleanupConfigEnv(t)
 		dir := t.TempDir()
 		chdir(t, dir)
 		writeFile(t, filepath.Join(dir, "config.yaml"), "server:\n  http_port: \"8080\"\n")
 
-		needs, _, err := NeedsSetup()
+		needs, _, err := NeedsSetup("")
 		if err != nil {
 			t.Fatalf("NeedsSetup failed: %v", err)
 		}
@@ -163,9 +159,51 @@ func TestPrepareInitializedConfigValidatesAndPersists(t *testing.T) {
 		t.Fatalf("expected config.json mode 0600, got %o", info.Mode().Perm())
 	}
 
-	t.Setenv("CONFIG_FILE", cfgPath)
-	needs, _, err := NeedsSetup()
+	needs, _, err := NeedsSetup(cfgPath)
 	if err != nil || needs {
 		t.Fatalf("expected NeedsSetup=false after initialization, needs=%v err=%v", needs, err)
+	}
+}
+
+func TestPatchInfraConfigValidatesProxySourceAndPreservesSecrets(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeFile(t, cfgPath, `{
+  "app": {"env": "dev"},
+  "security": {
+    "jwt_secret": "persisted-jwt-secret-0123456789abcdef",
+    "data_encryption_key": "persisted-data-encryption-key-0123456",
+    "data_encryption_keys_previous": ["old-key-0123456789abcdef0123456789ab"]
+  }
+}`)
+
+	proxySrc := "proxy"
+	emptyProxy := ""
+	if _, err := PatchInfraConfig(cfgPath, InfraConfigPatch{
+		UpdateSource:       &proxySrc,
+		UpdateProxyBaseURL: &emptyProxy,
+	}); err == nil {
+		t.Fatal("expected PatchInfraConfig to reject source=proxy with empty proxy_base_url")
+	}
+
+	validProxy := "https://mirror.example.com"
+	updated, err := PatchInfraConfig(cfgPath, InfraConfigPatch{
+		UpdateSource:       &proxySrc,
+		UpdateProxyBaseURL: &validProxy,
+	})
+	if err != nil {
+		t.Fatalf("PatchInfraConfig with valid proxy failed: %v", err)
+	}
+	if updated.UpdateSource != "proxy" || updated.UpdateProxyBaseURL != validProxy {
+		t.Fatalf("unexpected updated proxy fields: source=%q proxy=%q", updated.UpdateSource, updated.UpdateProxyBaseURL)
+	}
+	if updated.JWTSecret != "persisted-jwt-secret-0123456789abcdef" ||
+		updated.DataEncryptionKey != "persisted-data-encryption-key-0123456" ||
+		len(updated.DataEncryptionKeysPrevious) != 1 {
+		t.Fatalf("PatchInfraConfig altered security keys: %+v", updated)
+	}
+	info, err := os.Stat(cfgPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 permissions after PatchInfraConfig, info=%v err=%v", info, err)
 	}
 }

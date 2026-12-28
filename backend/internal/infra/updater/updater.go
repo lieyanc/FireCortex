@@ -13,13 +13,16 @@ package updater
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,10 +51,12 @@ const (
 
 	// DevReleaseTag is the rolling prerelease tag published on every push to
 	// the dev branch. It cannot be "dev" because that is also the branch name.
+	// TODO(ota-compat): Keep "dev-latest" intact for existing clients; if a
+	// future transition to a "dev" tag is needed, dual-publish both tags first.
 	DevReleaseTag = "dev-latest"
 
 	DefaultRepo          = "lieyanc/FireCortex"
-	DefaultProxyBaseURL  = "https://dl.repo.chycloud.top"
+	DefaultProxyBaseURL  = ""
 	DefaultCheckInterval = 3600
 
 	StateIdle        = "idle"
@@ -64,6 +69,7 @@ const (
 	assetPrefix   = "firecortex-"
 	checksumsName = "SHA256SUMS"
 	versionName   = "version.json"
+	signatureExt  = ".sig"
 
 	initialCheckDelay  = 30 * time.Second
 	checkTimeout       = 30 * time.Second
@@ -72,6 +78,7 @@ const (
 	downloadTimeout    = 30 * time.Minute
 	maxManifestSize    = 64 << 10
 	maxChecksumsSize   = 64 << 10
+	maxSignatureSize   = 4 << 10
 	maxReleaseBodySize = 1 << 20
 
 	progressChecking      = 5
@@ -87,11 +94,16 @@ const (
 // ErrNoPendingUpdate is returned by ApplyPending when no verified binary awaits confirmation.
 var ErrNoPendingUpdate = errors.New("no pending update to apply")
 
-// Package vars so tests can point checks at a local server and fake the running build.
+// Package vars so tests can point checks at a local server, fake the running
+// build, or inject a signing public key (also configurable at build time via -ldflags).
 var (
-	githubBaseURL  = "https://github.com"
-	currentVersion = buildinfo.ResolveVersion
-	currentCommit  = func() string { return buildinfo.Commit }
+	githubBaseURL = "https://github.com"
+	// signingPublicKeyHex holds the optional hex-encoded 32-byte Ed25519 public
+	// key for verifying version.json.sig and SHA256SUMS.sig. When empty, updates
+	// rely on SHA-256 checksums and manifest asset bindings.
+	signingPublicKeyHex = ""
+	currentVersion      = buildinfo.ResolveVersion
+	currentCommit       = func() string { return buildinfo.Commit }
 )
 
 // Config is the normalized update configuration; see normalizeConfig for defaults.
@@ -176,6 +188,12 @@ func New(cfg func() Config, client *http.Client, logger *zap.Logger, hooks Resta
 		hooks:  hooks,
 		status: Status{State: StateIdle},
 	}
+}
+
+// ConfirmHealthy removes rollback backup artifacts after a freshly updated
+// binary has passed startup health checks and stayed stable.
+func (u *Updater) ConfirmHealthy() {
+	cleanupSuccessfulBackup(u.logger)
 }
 
 // Status returns the current state together with the build and configuration it applies to.
@@ -535,6 +553,9 @@ func (u *Updater) checkForUpdate(ctx context.Context, cfg Config) (*releaseInfo,
 		err     error
 	)
 	if cfg.Source == SourceProxy {
+		if err := validateProxyBaseURL(cfg.ProxyBaseURL); err != nil {
+			return nil, false, err
+		}
 		release, err = u.fetchReleaseViaProxy(checkCtx, cfg)
 	} else {
 		release, err = u.fetchReleaseFromGitHub(checkCtx, cfg)
@@ -594,6 +615,11 @@ func (u *Updater) fetchReleaseFromGitHub(ctx context.Context, cfg Config) (*rele
 		}
 	}
 
+	manifestSigURL := base + "/download/" + url.PathEscape(tag) + "/" + versionName + signatureExt
+	if err := u.verifyOptionalSignature(ctx, body, manifestSigURL); err != nil {
+		return nil, fmt.Errorf("verify %s signature: %w", versionName, err)
+	}
+
 	names := []string{targetName(), checksumsName, versionName}
 	assets := make([]assetInfo, 0, len(names))
 	for _, name := range names {
@@ -612,6 +638,9 @@ func (u *Updater) fetchReleaseFromGitHub(ctx context.Context, cfg Config) (*rele
 }
 
 func (u *Updater) fetchReleaseViaProxy(ctx context.Context, cfg Config) (*releaseInfo, error) {
+	if err := validateProxyBaseURL(cfg.ProxyBaseURL); err != nil {
+		return nil, err
+	}
 	tag := "latest"
 	if cfg.Channel != ChannelStable {
 		tag = DevReleaseTag
@@ -666,6 +695,9 @@ func (u *Updater) loadReleaseVersion(ctx context.Context, cfg Config, release *r
 	}
 	if tag := strings.TrimSpace(info.Tag); tag != "" && release.TagName != "" && tag != release.TagName {
 		return fmt.Errorf("version metadata tag %q does not match release tag %q", tag, release.TagName)
+	}
+	if err := u.verifyOptionalSignature(ctx, body, resolveAssetSignatureURL(cfg, release, asset)); err != nil {
+		return fmt.Errorf("verify %s signature: %w", versionName, err)
 	}
 	release.Version = strings.TrimSpace(info.Version)
 	release.Commit = strings.TrimSpace(info.Commit)
@@ -873,14 +905,19 @@ func (u *Updater) download(ctx context.Context, cfg Config, release *releaseInfo
 		}
 	}
 
+	dlCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
+
+	expectedHash, err := u.fetchExpectedChecksum(dlCtx, cfg, release, checksumsAsset, target, manifestDigest)
+	if err != nil {
+		return "", "", err
+	}
+
 	if err := os.MkdirAll(cfg.DownloadDir, 0o755); err != nil {
 		return "", "", fmt.Errorf("create update dir: %w", err)
 	}
 	finalPath := filepath.Join(cfg.DownloadDir, assetPrefix+sanitizePathPart(release.TagName))
 	tmpPath := finalPath + ".tmp"
-
-	dlCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
-	defer cancel()
 
 	if err := u.downloadFile(dlCtx, resolveDownloadURL(cfg, binaryAsset.BrowserDownloadURL), tmpPath, binaryAsset.Size); err != nil {
 		_ = os.Remove(tmpPath)
@@ -891,10 +928,14 @@ func (u *Updater) download(ctx context.Context, cfg Config, release *releaseInfo
 	u.status.Progress = progressVerifyStart
 	u.mu.Unlock()
 
-	verifiedHash, err := u.verifyChecksum(dlCtx, cfg, checksumsAsset, target, manifestDigest, tmpPath)
+	actualHash, err := fileSHA256(tmpPath)
 	if err != nil {
 		_ = os.Remove(tmpPath)
-		return "", "", err
+		return "", "", fmt.Errorf("compute sha256: %w", err)
+	}
+	if !strings.EqualFold(actualHash, expectedHash) {
+		_ = os.Remove(tmpPath)
+		return "", "", fmt.Errorf("sha256 mismatch: expected %s, got %s", expectedHash, actualHash)
 	}
 
 	u.mu.Lock()
@@ -906,15 +947,19 @@ func (u *Updater) download(ctx context.Context, cfg Config, release *releaseInfo
 		return "", "", err
 	}
 	u.logger.Info("self_update_downloaded", zap.String("version", release.displayVersion()), zap.String("path", finalPath))
-	return finalPath, verifiedHash, nil
+	return finalPath, expectedHash, nil
 }
 
-// verifyChecksum enforces the SHA256SUMS entry (and manifest asset binding
-// when present) for target; any missing file, missing entry or mismatch fails.
-func (u *Updater) verifyChecksum(ctx context.Context, cfg Config, checksumsAsset *assetInfo, target, manifestDigest, path string) (string, error) {
+// fetchExpectedChecksum fetches SHA256SUMS, runs optional Ed25519 verification
+// when a signing public key is configured, and cross-checks target's digest
+// against version.json.assets when present.
+func (u *Updater) fetchExpectedChecksum(ctx context.Context, cfg Config, release *releaseInfo, checksumsAsset *assetInfo, target, manifestDigest string) (string, error) {
 	sums, err := u.fetchAsset(ctx, cfg, checksumsAsset, maxChecksumsSize)
 	if err != nil {
 		return "", fmt.Errorf("fetch %s: %w", checksumsName, err)
+	}
+	if err := u.verifyOptionalSignature(ctx, sums, resolveAssetSignatureURL(cfg, release, checksumsAsset)); err != nil {
+		return "", fmt.Errorf("verify %s signature: %w", checksumsName, err)
 	}
 	expected, err := sha256ForTarget(sums, target)
 	if err != nil {
@@ -923,14 +968,74 @@ func (u *Updater) verifyChecksum(ctx context.Context, cfg Config, checksumsAsset
 	if manifestDigest != "" && !strings.EqualFold(expected, manifestDigest) {
 		return "", fmt.Errorf("sha256 mismatch between %s and %s for %s", versionName, checksumsName, target)
 	}
-	actual, err := fileSHA256(path)
-	if err != nil {
-		return "", fmt.Errorf("compute sha256: %w", err)
-	}
-	if !strings.EqualFold(actual, expected) {
-		return "", fmt.Errorf("sha256 mismatch: expected %s, got %s", expected, actual)
-	}
 	return strings.ToLower(expected), nil
+}
+
+func resolveAssetSignatureURL(cfg Config, release *releaseInfo, asset *assetInfo) string {
+	if release != nil {
+		if sigAsset := release.asset(asset.Name + signatureExt); sigAsset != nil && strings.TrimSpace(sigAsset.BrowserDownloadURL) != "" {
+			return resolveDownloadURL(cfg, sigAsset.BrowserDownloadURL)
+		}
+	}
+	return resolveDownloadURL(cfg, asset.BrowserDownloadURL+signatureExt)
+}
+
+// verifyOptionalSignature verifies message against sigURL when an Ed25519
+// signing public key is configured. Missing signatures (HTTP 404) fall back to
+// mandatory SHA-256 verification; bad signatures, malformed keys, and transport
+// or server errors are always rejected.
+func (u *Updater) verifyOptionalSignature(ctx context.Context, message []byte, sigURL string) error {
+	pubHex := strings.TrimSpace(signingPublicKeyHex)
+	if pubHex == "" {
+		return nil
+	}
+	pubKey, err := parseSigningPublicKey(pubHex)
+	if err != nil {
+		return err
+	}
+	encoded, status, err := u.httpGet(ctx, sigURL, maxSignatureSize)
+	if err != nil {
+		return fmt.Errorf("fetch signature: %w", err)
+	}
+	if status == http.StatusNotFound {
+		u.logger.Info("self_update_signature_unavailable", zap.String("url", sigURL))
+		return nil
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("signature returned status %d", status)
+	}
+	return verifySignatureWithKey(pubKey, message, encoded)
+}
+
+func parseSigningPublicKey(pubHex string) (ed25519.PublicKey, error) {
+	raw, err := hex.DecodeString(pubHex)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, errors.New("invalid embedded update signing public key")
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+func verifySignatureWithKey(publicKey ed25519.PublicKey, message, encodedSignature []byte) error {
+	signature, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(encodedSignature)))
+	if err != nil {
+		return fmt.Errorf("decode signature: %w", err)
+	}
+	if len(signature) != ed25519.SignatureSize || !ed25519.Verify(publicKey, message, signature) {
+		return errors.New("signature verification failed")
+	}
+	return nil
+}
+
+func validateProxyBaseURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return errors.New("update proxy_base_url is required when update source is proxy")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed == nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("invalid update proxy_base_url %q: must be an http(s) URL", raw)
+	}
+	return nil
 }
 
 // sha256ForTarget selects the line for target by exact bare file name; a
@@ -1094,63 +1199,28 @@ func (u *Updater) applyUpdate(newBinaryPath, tag, expectedHash string) error {
 	if !strings.EqualFold(actualHash, expectedHash) {
 		return fmt.Errorf("pending binary sha256 mismatch: expected %s, got %s", expectedHash, actualHash)
 	}
+	return u.replaceProcess(newBinaryPath, tag, expectedHash)
+}
 
-	execPath, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("resolve executable path: %w", err)
-	}
-	if execPath, err = filepath.EvalSymlinks(execPath); err != nil {
-		return fmt.Errorf("resolve symlinks: %w", err)
-	}
-	if !execSupported {
-		return fmt.Errorf("self-update is not supported on %s", runtime.GOOS)
-	}
-
-	if u.hooks.BeforeExec != nil {
-		if err := u.hooks.BeforeExec(tag); err != nil {
-			return fmt.Errorf("prepare restart: %w", err)
-		}
-	}
-
-	backupPath := execPath + ".bak"
-	if err := os.Rename(execPath, backupPath); err != nil {
-		return u.failAfterStop(fmt.Errorf("backup current binary: %w", err))
-	}
-	if err := copyFile(newBinaryPath, execPath); err != nil {
-		_ = os.Rename(backupPath, execPath)
-		return u.failAfterStop(fmt.Errorf("install new binary: %w", err))
-	}
-	if err := os.Chmod(execPath, 0o755); err != nil {
-		_ = os.Rename(backupPath, execPath)
-		return u.failAfterStop(fmt.Errorf("chmod new binary: %w", err))
-	}
-	_ = os.Remove(backupPath)
-	_ = os.Remove(newBinaryPath)
-
-	u.logger.Info("self_update_restarting", zap.String("tag", tag))
+func (u *Updater) markApplyComplete() {
 	u.mu.Lock()
 	u.status.Progress = progressComplete
 	u.mu.Unlock()
-	_ = u.logger.Sync()
-	return u.failAfterStop(replaceProcess(execPath, os.Args, os.Environ()))
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+func verifyFileDigest(path, expected string) error {
+	expected = strings.TrimSpace(expected)
+	if len(expected) != sha256.Size*2 {
+		return fmt.Errorf("missing or malformed expected digest for %s", filepath.Base(path))
+	}
+	actual, err := fileSHA256(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("hash binary for verification: %w", err)
 	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
+	if !strings.EqualFold(actual, expected) {
+		return fmt.Errorf("sha256 mismatch before install: expected %s, got %s", expected, actual)
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
+	return nil
 }
 
 func normalizeConfig(cfg Config) Config {
@@ -1167,9 +1237,6 @@ func normalizeConfig(cfg Config) Config {
 		cfg.Source = SourceGitHub
 	}
 	cfg.ProxyBaseURL = strings.TrimRight(strings.TrimSpace(cfg.ProxyBaseURL), "/")
-	if cfg.ProxyBaseURL == "" {
-		cfg.ProxyBaseURL = DefaultProxyBaseURL
-	}
 	cfg.Repo = strings.Trim(strings.TrimSpace(cfg.Repo), "/")
 	if cfg.Repo == "" {
 		cfg.Repo = DefaultRepo

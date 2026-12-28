@@ -387,8 +387,8 @@ FireCortex 会从 GitHub Releases 自我更新。管理员可以在 **后台管�
 要求与注意事项：
 
 - 进程需要对可执行文件所在目录和 `update.download_dir` 拥有写权限。仓库提供的 systemd 单元已为 `/opt/firecortex` 满足这一点。
-- 完整性只依赖 SHA-256 校验和，发布文件没有签名，信任基础是 HTTPS 和 GitHub。`update.source` 设为 `proxy` 时下载经过 `update.proxy_base_url`，请只使用你自己控制的镜像主机。
-- 新版本启动失败时没有自动回滚。请在 systemd 中保留 `Restart=always`，至少保证崩溃后会重启。需要回滚或手动更新时，按安装步骤下载目标版本，再执行 `sudo systemctl restart firecortex`。
+- 完整性强制校验 `SHA256SUMS` 与 `version.json` 资产摘要，并支持可选 Ed25519 签名校验（配置 `UPDATE_SIGNING_KEY` 与客户端公钥时校验 `version.json.sig` 和 `SHA256SUMS.sig`，坏签名硬拒，缺失签名时降级为强制 SHA-256 校验）。`update.source` 设为 `proxy` 时下载经过 `update.proxy_base_url`，请只使用你自己控制的镜像主机。
+- Unix 环境下替换二进制时采用同目录暂存、硬链接 `.bak` 备份与原子切换，新进程启动后会探活 `/healthz`：若启动失败（跳过端口占用等环境错误）会自动还原 `.bak` 并回滚；稳定运行 3 秒后自动清理 `.bak`/`.failed`。建议仍在 systemd 中保留 `Restart=always` 作为额外保障。
 
 ```json
 {
@@ -404,7 +404,7 @@ FireCortex 会从 GitHub Releases 自我更新。管理员可以在 **后台管�
 }
 ```
 
-`channel` 可选 `stable` 或 `dev`，`source` 可选 `github` 或 `proxy`。`repo` 为空时默认 `lieyanc/FireCortex`，`proxy_base_url` 为空时默认 `https://dl.repo.chycloud.top`。
+`channel` 可选 `stable` 或 `dev`，`source` 可选 `github` 或 `proxy`。`repo` 为空时默认 `lieyanc/FireCortex`；`proxy_base_url` 默认为空，选择 `proxy` 源时必须显式填写镜像地址。
 
 ### 从源码构建
 

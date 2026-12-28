@@ -58,6 +58,8 @@ jobs:
             RELEASE_TAG="${GITHUB_REF_NAME}"
           elif [[ "${GITHUB_REF}" == refs/heads/dev ]]; then
             # dev-{run}-{yyyymmdd}-{sha}: parsed by the updater, keep the format.
+            # TODO(ota-compat): Keep rolling tag "dev-latest" for existing clients;
+            # any future move to a "dev" tag must dual-publish first so live clients keep upgrading.
             VERSION="dev-$(printf '%04d' "${GITHUB_RUN_NUMBER}")-$(date -u +'%Y%m%d')-${SHORT_SHA}"
             RELEASE_TAG="dev-latest"
           else
@@ -234,8 +236,10 @@ jobs:
             -build-time "${BUILD_TIME}") > release-notes.md
           cat release-notes.md
 
-      - name: Generate SHA256SUMS and version manifest
+      - name: Generate SHA256SUMS, version manifest, and optional Ed25519 signatures
         env:
+          CGO_ENABLED: "0"
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           VERSION: ${{ needs.meta.outputs.version }}
           COMMIT: ${{ needs.meta.outputs.commit }}
           BUILD_TIME: ${{ needs.meta.outputs.build_time }}
@@ -287,6 +291,33 @@ jobs:
             echo "release/version.json exceeds 64 KiB (${MANIFEST_BYTES} bytes)" >&2
             exit 1
           }
+
+          EMBEDDED_PUBLIC_KEY="$(awk -F '"' '/signingPublicKeyHex =/{print $2; exit}' backend/internal/infra/updater/updater.go)"
+          EXPECTED_ASSETS_CSV="$(IFS=,; echo "${EXPECTED_ASSETS[*]}")"
+          if [[ -n "${UPDATE_SIGNING_KEY}" ]]; then
+            DERIVED_PUBLIC_KEY="$(cd backend && CGO_ENABLED=0 go run ./cmd/sign -pubkey)"
+            if [[ -n "${EMBEDDED_PUBLIC_KEY}" && "${DERIVED_PUBLIC_KEY}" != "${EMBEDDED_PUBLIC_KEY}" ]]; then
+              echo "UPDATE_SIGNING_KEY does not match updater signingPublicKeyHex" >&2
+              exit 1
+            fi
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign ../release/version.json ../release/SHA256SUMS)
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign \
+              -verify-release \
+              -verify-public-key "${DERIVED_PUBLIC_KEY}" \
+              -expected-tag "${RELEASE_TAG}" \
+              -expected-commit "${COMMIT}" \
+              -expected-assets "${EXPECTED_ASSETS_CSV}" \
+              ../release/version.json ../release/SHA256SUMS)
+          else
+            echo "UPDATE_SIGNING_KEY is not configured; publishing without Ed25519 signatures (clients verify SHA256SUMS and manifest bindings)."
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign \
+              -verify-release \
+              -allow-unsigned \
+              -expected-tag "${RELEASE_TAG}" \
+              -expected-commit "${COMMIT}" \
+              -expected-assets "${EXPECTED_ASSETS_CSV}" \
+              ../release/version.json ../release/SHA256SUMS)
+          fi
 
       - name: Stage and publish dev-latest prerelease
         env:
@@ -399,6 +430,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
       - name: Download binaries
         uses: actions/download-artifact@v7
         with:
@@ -406,8 +443,10 @@ jobs:
           path: release
           merge-multiple: true
 
-      - name: Generate SHA256SUMS and version manifest
+      - name: Generate SHA256SUMS, version manifest, and optional Ed25519 signatures
         env:
+          CGO_ENABLED: "0"
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           VERSION: ${{ needs.meta.outputs.version }}
           COMMIT: ${{ needs.meta.outputs.commit }}
           BUILD_TIME: ${{ needs.meta.outputs.build_time }}
@@ -457,6 +496,33 @@ jobs:
             echo "release/version.json exceeds 64 KiB (${MANIFEST_BYTES} bytes)" >&2
             exit 1
           }
+
+          EMBEDDED_PUBLIC_KEY="$(awk -F '"' '/signingPublicKeyHex =/{print $2; exit}' backend/internal/infra/updater/updater.go)"
+          EXPECTED_ASSETS_CSV="$(IFS=,; echo "${EXPECTED_ASSETS[*]}")"
+          if [[ -n "${UPDATE_SIGNING_KEY}" ]]; then
+            DERIVED_PUBLIC_KEY="$(cd backend && CGO_ENABLED=0 go run ./cmd/sign -pubkey)"
+            if [[ -n "${EMBEDDED_PUBLIC_KEY}" && "${DERIVED_PUBLIC_KEY}" != "${EMBEDDED_PUBLIC_KEY}" ]]; then
+              echo "UPDATE_SIGNING_KEY does not match updater signingPublicKeyHex" >&2
+              exit 1
+            fi
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign ../release/version.json ../release/SHA256SUMS)
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign \
+              -verify-release \
+              -verify-public-key "${DERIVED_PUBLIC_KEY}" \
+              -expected-tag "${RELEASE_TAG}" \
+              -expected-commit "${COMMIT}" \
+              -expected-assets "${EXPECTED_ASSETS_CSV}" \
+              ../release/version.json ../release/SHA256SUMS)
+          else
+            echo "UPDATE_SIGNING_KEY is not configured; publishing without Ed25519 signatures (clients verify SHA256SUMS and manifest bindings)."
+            (cd backend && CGO_ENABLED=0 go run ./cmd/sign \
+              -verify-release \
+              -allow-unsigned \
+              -expected-tag "${RELEASE_TAG}" \
+              -expected-commit "${COMMIT}" \
+              -expected-assets "${EXPECTED_ASSETS_CSV}" \
+              ../release/version.json ../release/SHA256SUMS)
+          fi
 
       - name: Create release
         uses: softprops/action-gh-release@v2

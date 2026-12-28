@@ -91,6 +91,7 @@ import (
 	usersettingsrepo "github.com/lieyanc/FireCortex/backend/internal/infra/persistence/postgres/usersettings"
 	platformruntime "github.com/lieyanc/FireCortex/backend/internal/infra/runtime"
 	"github.com/lieyanc/FireCortex/backend/internal/infra/sandboxd"
+	"github.com/lieyanc/FireCortex/backend/internal/infra/updater"
 	portsandbox "github.com/lieyanc/FireCortex/backend/internal/ports/sandbox"
 	portworkspace "github.com/lieyanc/FireCortex/backend/internal/ports/workspace"
 	"github.com/lieyanc/FireCortex/backend/internal/shared/background"
@@ -147,7 +148,8 @@ type App struct {
 	// shutdown 是进程关停排空信号：翻转就绪探针并断开订阅型长连接。
 	shutdown *lifecycle.Shutdown
 	// restart 由自更新触发：Run 按停机流程排空并释放资源后，交给 updater 原地 exec 新版本。
-	restart *restartCoordinator
+	restart     *restartCoordinator
+	selfUpdater *updater.Updater
 	// stopCh 由 RequestShutdown 关闭，与 SIGTERM 等价。
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -188,6 +190,8 @@ func (o avatarContentOpener) OpenAvatarFileContent(ctx context.Context, userID u
 
 // Options 控制应用的运行形态。零值等价于普通服务器部署。
 type Options struct {
+	// ConfigFile 非空时读取指定路径的 config.json（仅普通服务器模式生效）。
+	ConfigFile string
 	// LocalDataDir 非空时以本地 sidecar 模式运行，所有数据落在该目录（见 config.ApplyLocalMode）。
 	LocalDataDir string
 }
@@ -199,7 +203,17 @@ func NewApp() (*App, error) {
 
 // NewAppWithOptions 按 Options 创建应用。
 func NewAppWithOptions(opts Options) (*App, error) {
-	cfg, err := config.LoadForDataDir(opts.LocalDataDir)
+	var (
+		cfg config.Config
+		err error
+	)
+	if opts.LocalDataDir != "" {
+		cfg, err = config.LoadForDataDir(opts.LocalDataDir)
+	} else if strings.TrimSpace(opts.ConfigFile) != "" {
+		cfg, err = config.LoadFrom(opts.ConfigFile)
+	} else {
+		cfg, err = config.Load()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -590,7 +604,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	adminService.SetKnowledgeBaseRepo(knowledgeBaseRepo)
 
 	restart := newRestartCoordinator(httpTimeoutSeconds(cfg.HTTPShutdownTimeoutSeconds, 10), log)
-	selfUpdater := newSelfUpdater(runtimeCfg.Snapshot(), log, restart, conversationService.HasActiveGenerations)
+	selfUpdater := newSelfUpdater(runtimeCfg, log, restart, conversationService.HasActiveGenerations)
 	systemModule := systemhttp.NewModule(systemhttp.NewUpdateHandler(selfUpdater))
 	var infraManager *managedinfra.Manager
 	var infraModule *infrahttp.Module
@@ -698,7 +712,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 	}
 	channelService.LoadModelCatalog(backgroundCtx)
 
-	// 配置了 DATA_ENCRYPTION_KEYS_PREVIOUS 时，把仍由旧主密钥加密的存量数据改用当前主密钥重新加密。
+	// config.json 中配置了 security.data_encryption_keys_previous 时，把仍由旧主密钥加密的存量数据改用当前主密钥重新加密。
 	secretRotation := appsecretrotation.NewService(secretrotationrepo.NewRepo(db), keyring, log)
 	secretRotation.SetSensitiveSettings(
 		append(settings.SensitiveSettingKeys(), appcontentmoderation.SensitiveSettingKeys()...),
@@ -731,6 +745,7 @@ func NewAppWithOptions(opts Options) (*App, error) {
 		backgroundCancel:       backgroundCancel,
 		shutdown:               shutdownSignal,
 		restart:                restart,
+		selfUpdater:            selfUpdater,
 	}
 	keepTracing = true
 	return app, nil
@@ -753,7 +768,7 @@ func (a *App) Listen() (net.Listener, error) {
 	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, err
+		return nil, EnvironmentError{err: err}
 	}
 	if a.cfg.LocalMode {
 		origin := "http://" + listener.Addr().String()
@@ -782,6 +797,10 @@ func (a *App) RequestShutdown() {
 
 // Serve 在已绑定的监听器上服务，直到收到终止信号；随后分阶段排空。
 func (a *App) Serve(listener net.Listener) error {
+	logger := a.logger
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	srv := &http.Server{
 		Handler:           a.engine,
 		ReadHeaderTimeout: httpTimeoutSeconds(a.cfg.HTTPReadHeaderTimeoutSeconds, 10),
@@ -792,7 +811,7 @@ func (a *App) Serve(listener net.Listener) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		a.logger.Info("server_starting", zap.String("addr", listener.Addr().String()))
+		logger.Info("server_starting", zap.String("addr", listener.Addr().String()))
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
@@ -801,45 +820,79 @@ func (a *App) Serve(listener net.Listener) error {
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(quit)
+
+	confirmStop := make(chan struct{})
+	var confirmStopOnce sync.Once
+	stopConfirm := func() { confirmStopOnce.Do(func() { close(confirmStop) }) }
+	defer stopConfirm()
+
+	if !a.cfg.LocalMode {
+		probeCtx, probeCancel := context.WithTimeout(context.Background(), startupHealthTimeout)
+		probeResultCh := make(chan error, 1)
+		go func() {
+			probeResultCh <- waitForHTTPReady(probeCtx, listener.Addr())
+		}()
+
+		var healthErr error
+		select {
+		case healthErr = <-probeResultCh:
+			probeCancel()
+		case err := <-errCh:
+			probeCancel()
+			if err != nil {
+				return err
+			}
+			return errors.New("server exited before passing startup health check")
+		case sig := <-quit:
+			probeCancel()
+			logger.Info("server_shutting_down", zap.String("signal", sig.String()))
+			a.drainAndStop(srv, logger)
+			return nil
+		case <-a.stopCh:
+			probeCancel()
+			logger.Info("server_shutting_down", zap.String("signal", "parent_exit"))
+			a.drainAndStop(srv, logger)
+			return nil
+		}
+		if healthErr != nil {
+			logger.Error("startup_health_check_failed", zap.Error(healthErr))
+			a.drainAndStop(srv, logger)
+			return fmt.Errorf("startup health check failed: %w", healthErr)
+		}
+		if a.selfUpdater != nil {
+			go func() {
+				timer := time.NewTimer(startupConfirmDelay)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					confirmStartupHealthy(a.selfUpdater)
+				case <-confirmStop:
+				}
+			}()
+		}
+	}
+
+	var restartRequested <-chan struct{}
+	if a.restart != nil {
+		restartRequested = a.restart.requested
+	}
 
 	restarting := false
 	select {
 	case err := <-errCh:
 		return err
 	case sig := <-quit:
-		a.logger.Info("server_shutting_down", zap.String("signal", sig.String()))
-	case <-a.restart.requested:
+		logger.Info("server_shutting_down", zap.String("signal", sig.String()))
+	case <-restartRequested:
 		restarting = true
-		a.logger.Info("server_restarting_for_update")
+		logger.Info("server_restarting_for_update")
 	case <-a.stopCh:
-		a.logger.Info("server_shutting_down", zap.String("signal", "parent_exit"))
+		logger.Info("server_shutting_down", zap.String("signal", "parent_exit"))
 	}
 
-	// 阶段一：进入排空。就绪探针翻转为 503 引导负载均衡摘流，
-	// 订阅型 SSE（run 对账流、run 观看流）立即断开，客户端按既有逻辑重连。
-	a.shutdown.BeginDrain()
-
-	// 阶段二：排空 in-flight 请求。消息生成等有价值的流式请求在窗口内自然完成。
-	drainTimeout := httpTimeoutSeconds(a.cfg.HTTPShutdownTimeoutSeconds, 10)
-	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		// 阶段三：排空超时，强断剩余连接。被打断的生成已有落盘与前端恢复兜底，
-		// 属预期内降级而非故障，进程仍以成功状态退出。
-		a.logger.Warn("server_drain_timeout_force_close",
-			zap.Duration("drain_timeout", drainTimeout),
-			zap.Error(err),
-		)
-		if closeErr := srv.Close(); closeErr != nil {
-			a.logger.Warn("server_force_close_error", zap.Error(closeErr))
-		}
-	}
-
-	// HTTP 排空完成后再停后台 worker；资源释放由 cli.Run 的 defer Close() 收尾。
-	if a.backgroundCancel != nil {
-		a.backgroundCancel()
-	}
-	a.logger.Info("server_stopped")
+	stopConfirm()
+	a.drainAndStop(srv, logger)
 	if restarting {
 		// 进程即将被新版本原地替换：释放资源后交还 updater 执行 exec，Run 不再返回。
 		// 恢复默认信号处理，保证等待期间 SIGTERM 仍能终止进程。
@@ -849,6 +902,36 @@ func (a *App) Serve(listener net.Listener) error {
 		select {}
 	}
 	return nil
+}
+
+func (a *App) drainAndStop(srv *http.Server, logger *zap.Logger) {
+	// 阶段一：进入排空。就绪探针翻转为 503 引导负载均衡摘流，
+	// 订阅型 SSE（run 对账流、run 观看流）立即断开，客户端按既有逻辑重连。
+	if a.shutdown != nil {
+		a.shutdown.BeginDrain()
+	}
+
+	// 阶段二：排空 in-flight 请求。消息生成等有价值的流式请求在窗口内自然完成。
+	drainTimeout := httpTimeoutSeconds(a.cfg.HTTPShutdownTimeoutSeconds, 10)
+	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		// 阶段三：排空超时，强断剩余连接。被打断的生成已有落盘与前端恢复兜底，
+		// 属预期内降级而非故障，进程仍以成功状态退出。
+		logger.Warn("server_drain_timeout_force_close",
+			zap.Duration("drain_timeout", drainTimeout),
+			zap.Error(err),
+		)
+		if closeErr := srv.Close(); closeErr != nil {
+			logger.Warn("server_force_close_error", zap.Error(closeErr))
+		}
+	}
+
+	// HTTP 排空完成后再停后台 worker；资源释放由 cli.Run 的 defer Close() 收尾。
+	if a.backgroundCancel != nil {
+		a.backgroundCancel()
+	}
+	logger.Info("server_stopped")
 }
 
 func httpTimeoutSeconds(value int, fallback int) time.Duration {

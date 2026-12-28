@@ -6,10 +6,16 @@ import (
 )
 
 func TestLoadReadsPreviousDataEncryptionKeys(t *testing.T) {
-	cleanupConfigEnv(t)
-	chdir(t, t.TempDir())
-	t.Setenv("DATA_ENCRYPTION_KEY", "new-data-encryption-key-0123456789abcdef")
-	t.Setenv("DATA_ENCRYPTION_KEYS_PREVIOUS", " old-key-one-0123456789abcdef0123 , ,old-key-two-0123456789abcdef0123 ")
+	useConfigFile(t, `{
+  "security": {
+    "data_encryption_key": "new-data-encryption-key-0123456789abcdef",
+    "data_encryption_keys_previous": [
+      " old-key-one-0123456789abcdef0123 ",
+      " ",
+      "old-key-two-0123456789abcdef0123"
+    ]
+  }
+}`)
 
 	cfg := mustLoad(t)
 	if got := strings.Join(cfg.DataEncryptionKeysPrevious, "|"); got != "old-key-one-0123456789abcdef0123|old-key-two-0123456789abcdef0123" {

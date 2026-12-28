@@ -34,18 +34,16 @@ func TestLoadDefaultsUseBootstrapAdmin(t *testing.T) {
 	}
 }
 
-func TestLoadTreatsBlankAPPEnvAsUnset(t *testing.T) {
-	cleanupConfigEnv(t)
-	chdir(t, t.TempDir())
-	t.Setenv("APP_ENV", " ")
+func TestLoadTreatsBlankAppEnvAsDefault(t *testing.T) {
+	useConfigFile(t, `{"app": {"env": " "}}`)
 
 	cfg := mustLoad(t)
 	if cfg.Env != "prod" {
-		t.Fatalf("expected blank APP_ENV to default to prod, got %q", cfg.Env)
+		t.Fatalf("expected blank app.env to default to prod, got %q", cfg.Env)
 	}
 }
 
-func TestLoadNormalizesAPPEnvAliases(t *testing.T) {
+func TestLoadNormalizesAppEnvAliases(t *testing.T) {
 	tests := []struct {
 		name string
 		env  string
@@ -58,13 +56,11 @@ func TestLoadNormalizesAPPEnvAliases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cleanupConfigEnv(t)
-			chdir(t, t.TempDir())
-			t.Setenv("APP_ENV", tt.env)
+			useConfigFile(t, `{"app": {"env": "`+tt.env+`"}}`)
 
 			cfg := mustLoad(t)
 			if cfg.Env != tt.want {
-				t.Fatalf("expected APP_ENV %q to normalize to %q, got %q", tt.env, tt.want, cfg.Env)
+				t.Fatalf("expected app.env %q to normalize to %q, got %q", tt.env, tt.want, cfg.Env)
 			}
 		})
 	}
@@ -82,9 +78,13 @@ func TestConfigIsProduction(t *testing.T) {
 }
 
 func TestLoadNormalizesLegacyPostgresDSNTimeZone(t *testing.T) {
-	cleanupConfigEnv(t)
-	chdir(t, t.TempDir())
-	t.Setenv("POSTGRES_DSN", "postgres://firecortex:secret%2Fvalue@postgres:5432/firecortex?sslmode=disable&TimeZone=Asia%2FShanghai")
+	useConfigFile(t, `{
+  "database": {
+    "postgres": {
+      "dsn": "postgres://firecortex:secret%2Fvalue@postgres:5432/firecortex?sslmode=disable&TimeZone=Asia%2FShanghai"
+    }
+  }
+}`)
 
 	cfg := mustLoad(t)
 	if cfg.PostgresDSN != "postgres://firecortex:secret%2Fvalue@postgres:5432/firecortex?sslmode=disable&TimeZone=Asia/Shanghai" {
@@ -148,10 +148,12 @@ func TestLoadResolvesRelativePathsAgainstConfigFile(t *testing.T) {
   "geoip": {"database_path": "./data/geoip.mmdb"},
   "update": {"download_dir": "./data/updates"}
 }`)
-	t.Setenv("CONFIG_FILE", configPath)
 	chdir(t, backendDir)
 
-	cfg := mustLoad(t)
+	cfg, err := LoadFrom(configPath)
+	if err != nil {
+		t.Fatalf("LoadFrom() error = %v", err)
+	}
 	if cfg.AdminUsername != defaultAdminUsername {
 		t.Fatalf("expected built-in admin username, got %q", cfg.AdminUsername)
 	}
@@ -166,25 +168,16 @@ func TestLoadResolvesRelativePathsAgainstConfigFile(t *testing.T) {
 }
 
 func TestLoadReadsTurnstileSiteverifyURL(t *testing.T) {
-	cleanupConfigEnv(t)
-
 	useConfigFile(t, `{"security": {"turnstile_siteverify_url": "https://turnstile.example.test/siteverify"}}`)
 
+	t.Setenv("TURNSTILE_SITEVERIFY_URL", "https://turnstile-env.example.test/siteverify")
 	cfg := mustLoad(t)
 	if cfg.TurnstileSiteverifyURL != "https://turnstile.example.test/siteverify" {
-		t.Fatalf("expected turnstile siteverify url from config, got %q", cfg.TurnstileSiteverifyURL)
-	}
-
-	t.Setenv("TURNSTILE_SITEVERIFY_URL", "https://turnstile-env.example.test/siteverify")
-	cfg = mustLoad(t)
-	if cfg.TurnstileSiteverifyURL != "https://turnstile-env.example.test/siteverify" {
-		t.Fatalf("expected turnstile siteverify url from env, got %q", cfg.TurnstileSiteverifyURL)
+		t.Fatalf("expected turnstile siteverify url from config without env override, got %q", cfg.TurnstileSiteverifyURL)
 	}
 }
 
-func TestLoadReadsSSRFAllowlistWithEnvironmentPriority(t *testing.T) {
-	cleanupConfigEnv(t)
-
+func TestLoadReadsSSRFAllowlistWithoutEnvOverride(t *testing.T) {
 	useConfigFile(t, `{
   "security": {
     "ssrf_protection_enabled": true,
@@ -193,6 +186,8 @@ func TestLoadReadsSSRFAllowlistWithEnvironmentPriority(t *testing.T) {
   }
 }`)
 
+	t.Setenv("SSRF_ALLOWED_HOSTS", "internal-api")
+	t.Setenv("SSRF_ALLOWED_CIDRS", "192.168.50.0/24")
 	cfg := mustLoad(t)
 	if cfg.SSRFAllowedHosts != "new-api, host.docker.internal" {
 		t.Fatalf("unexpected allowed hosts: %q", cfg.SSRFAllowedHosts)
@@ -200,12 +195,62 @@ func TestLoadReadsSSRFAllowlistWithEnvironmentPriority(t *testing.T) {
 	if cfg.SSRFAllowedCIDRs != "172.17.0.0/16, 10.20.0.0/16" {
 		t.Fatalf("unexpected allowed CIDRs: %q", cfg.SSRFAllowedCIDRs)
 	}
+}
 
-	t.Setenv("SSRF_ALLOWED_HOSTS", "internal-api")
-	t.Setenv("SSRF_ALLOWED_CIDRS", "192.168.50.0/24")
-	cfg = mustLoad(t)
-	if cfg.SSRFAllowedHosts != "internal-api" || cfg.SSRFAllowedCIDRs != "192.168.50.0/24" {
-		t.Fatalf("environment should override file allowlist: hosts=%q CIDRs=%q", cfg.SSRFAllowedHosts, cfg.SSRFAllowedCIDRs)
+func TestLoadIgnoresBusinessConfigEnvVars(t *testing.T) {
+	useConfigFile(t, `{
+  "app": {"env": "dev"},
+  "server": {"http_port": "8081"},
+  "security": {
+    "jwt_secret": "config-jwt-secret-0123456789abcdef",
+    "data_encryption_key": "config-data-encryption-key-0123456789",
+    "data_encryption_keys_previous": ["old-key-from-config-0123456789abcdef"]
+  },
+  "database": {
+    "postgres": {"dsn": "postgres://config:pass@127.0.0.1:5432/firecortex?sslmode=disable"},
+    "redis": {"addr": "127.0.0.1:6380", "password": "config-redis-password"}
+  },
+  "update": {
+    "source": "github",
+    "proxy_base_url": ""
+  },
+  "managed": {
+    "docker_host": ""
+  }
+}`)
+
+	t.Setenv("CONFIG_FILE", "/nonexistent/override.json")
+	t.Setenv("APP_ENV", "prod")
+	t.Setenv("HTTP_PORT", "9999")
+	t.Setenv("JWT_SECRET", "env-jwt-secret-override")
+	t.Setenv("DATA_ENCRYPTION_KEY", "env-data-encryption-key-override-01234")
+	t.Setenv("DATA_ENCRYPTION_KEYS_PREVIOUS", "env-previous-key-override")
+	t.Setenv("DATABASE_URL", "postgres://env:env@127.0.0.1:5432/env")
+	t.Setenv("POSTGRES_DSN", "postgres://env:env@127.0.0.1:5432/env")
+	t.Setenv("REDIS_ADDR", "10.0.0.1:6379")
+	t.Setenv("REDIS_PASSWORD", "env-redis-password")
+	t.Setenv("UPDATE_SOURCE", "proxy")
+	t.Setenv("UPDATE_PROXY_BASE_URL", "https://mirror.invalid")
+	t.Setenv("DOCKER_HOST", "tcp://10.0.0.2:2375")
+
+	cfg := mustLoad(t)
+	if cfg.Env != "dev" || cfg.HTTPPort != "8081" {
+		t.Fatalf("env overrode app/server config: env=%q port=%q", cfg.Env, cfg.HTTPPort)
+	}
+	if cfg.JWTSecret != "config-jwt-secret-0123456789abcdef" || cfg.DataEncryptionKey != "config-data-encryption-key-0123456789" {
+		t.Fatalf("env overrode security secrets: jwt=%q key=%q", cfg.JWTSecret, cfg.DataEncryptionKey)
+	}
+	if len(cfg.DataEncryptionKeysPrevious) != 1 || cfg.DataEncryptionKeysPrevious[0] != "old-key-from-config-0123456789abcdef" {
+		t.Fatalf("env overrode previous encryption keys: %v", cfg.DataEncryptionKeysPrevious)
+	}
+	if cfg.PostgresDSN != "postgres://config:pass@127.0.0.1:5432/firecortex?sslmode=disable" || cfg.RedisAddr != "127.0.0.1:6380" || cfg.RedisPassword != "config-redis-password" {
+		t.Fatalf("env overrode database/redis config: dsn=%q redis=%q pass=%q", cfg.PostgresDSN, cfg.RedisAddr, cfg.RedisPassword)
+	}
+	if cfg.UpdateSource != "github" || cfg.UpdateProxyBaseURL != "" {
+		t.Fatalf("env overrode update config: source=%q proxy=%q", cfg.UpdateSource, cfg.UpdateProxyBaseURL)
+	}
+	if got := cfg.EffectiveManagedDockerHost(); got != DefaultDockerSocketHost {
+		t.Fatalf("DOCKER_HOST env overrode managed docker host: got %q, want %q", got, DefaultDockerSocketHost)
 	}
 }
 
@@ -360,9 +405,7 @@ func TestValidateAllowsOnlyDevAndProdEnvironment(t *testing.T) {
 	}
 }
 
-func TestLoadReadsMCPUserAssertionConfigAndEnvPriority(t *testing.T) {
-	cleanupConfigEnv(t)
-
+func TestLoadReadsMCPUserAssertionConfigWithoutEnvOverride(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate ed25519 key: %v", err)
@@ -376,14 +419,6 @@ func TestLoadReadsMCPUserAssertionConfigAndEnvPriority(t *testing.T) {
   }
 }`)
 
-	cfg := mustLoad(t)
-	if cfg.MCPUserAssertionEd25519PrivateKey != fileSeed {
-		t.Fatalf("expected Ed25519 key from config, got %q", cfg.MCPUserAssertionEd25519PrivateKey)
-	}
-	if cfg.MCPUserAssertionTTLSeconds != 90 {
-		t.Fatalf("expected TTL 90 from config, got %d", cfg.MCPUserAssertionTTLSeconds)
-	}
-
 	_, envPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate env ed25519 key: %v", err)
@@ -392,9 +427,12 @@ func TestLoadReadsMCPUserAssertionConfigAndEnvPriority(t *testing.T) {
 	t.Setenv("MCP_USER_ASSERTION_ED25519_PRIVATE_KEY", envSeed)
 	t.Setenv("MCP_USER_ASSERTION_TTL_SECONDS", "45")
 
-	cfg = mustLoad(t)
-	if cfg.MCPUserAssertionEd25519PrivateKey != envSeed || cfg.MCPUserAssertionTTLSeconds != 45 {
-		t.Fatalf("expected env overrides, got key=%q ttl=%d", cfg.MCPUserAssertionEd25519PrivateKey, cfg.MCPUserAssertionTTLSeconds)
+	cfg := mustLoad(t)
+	if cfg.MCPUserAssertionEd25519PrivateKey != fileSeed {
+		t.Fatalf("expected Ed25519 key from config, got %q", cfg.MCPUserAssertionEd25519PrivateKey)
+	}
+	if cfg.MCPUserAssertionTTLSeconds != 90 {
+		t.Fatalf("expected TTL 90 from config, got %d", cfg.MCPUserAssertionTTLSeconds)
 	}
 }
 
@@ -431,8 +469,7 @@ func TestValidateMCPUserAssertionConfig(t *testing.T) {
 	}
 }
 
-func TestLoadAgentRuntimeDefaultsAndEnvOverrides(t *testing.T) {
-	cleanupConfigEnv(t)
+func TestLoadAgentRuntimeDefaultsAndFileConfig(t *testing.T) {
 	chdir(t, t.TempDir())
 
 	cfg := mustLoad(t)
@@ -444,19 +481,25 @@ func TestLoadAgentRuntimeDefaultsAndEnvOverrides(t *testing.T) {
 			cfg.AgentRuntimeMaxSteps, cfg.AgentRuntimeDefaultCommandTimeoutSeconds, cfg.AgentRuntimeHITLTimeoutSeconds)
 	}
 
-	t.Setenv("AGENT_RUNTIME_ENABLED", "true")
-	t.Setenv("AGENT_RUNTIME_SANDBOXD_ENDPOINT", "unix:///run/sandboxd/sandboxd.sock")
-	t.Setenv("AGENT_RUNTIME_SANDBOXD_AUTH_TOKEN", "secret-token")
-	t.Setenv("AGENT_RUNTIME_MAX_STEPS", "35")
-	t.Setenv("AGENT_RUNTIME_COMMAND_TIMEOUT_SECONDS", "90")
-	t.Setenv("AGENT_RUNTIME_HITL_TIMEOUT_SECONDS", "600")
+	useConfigFile(t, `{
+  "agent_runtime": {
+    "enabled": true,
+    "sandboxd_endpoint": "unix:///run/sandboxd/sandboxd.sock",
+    "sandboxd_auth_token": "secret-token",
+    "max_steps": 35,
+    "default_command_timeout_seconds": 90,
+    "hitl_timeout_seconds": 600
+  }
+}`)
+	t.Setenv("AGENT_RUNTIME_ENABLED", "false")
+	t.Setenv("AGENT_RUNTIME_MAX_STEPS", "99")
 
 	cfg = mustLoad(t)
 	if !cfg.AgentRuntimeEnabled || cfg.AgentRuntimeSandboxdEndpoint != "unix:///run/sandboxd/sandboxd.sock" || cfg.AgentRuntimeSandboxdAuthToken != "secret-token" {
-		t.Fatalf("env overrides not applied: %+v", cfg)
+		t.Fatalf("agent runtime config not applied: %+v", cfg)
 	}
 	if cfg.AgentRuntimeMaxSteps != 35 || cfg.AgentRuntimeDefaultCommandTimeoutSeconds != 90 || cfg.AgentRuntimeHITLTimeoutSeconds != 600 {
-		t.Fatalf("numeric env overrides not applied: maxSteps=%d cmdTimeout=%d hitlTimeout=%d",
+		t.Fatalf("numeric agent runtime config not applied: maxSteps=%d cmdTimeout=%d hitlTimeout=%d",
 			cfg.AgentRuntimeMaxSteps, cfg.AgentRuntimeDefaultCommandTimeoutSeconds, cfg.AgentRuntimeHITLTimeoutSeconds)
 	}
 	if !cfg.Capabilities().AgentWorkspace {
@@ -563,12 +606,13 @@ func mustLoad(t *testing.T) Config {
 	return cfg
 }
 
-// useConfigFile 写入临时 config.json 并通过 CONFIG_FILE 指向它，返回其路径。
+// useConfigFile 在临时目录写入 config.json 并切换工作目录，返回其路径。
 func useConfigFile(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.json")
+	dir := t.TempDir()
+	path := filepath.Join(dir, DefaultConfigFile)
 	writeFile(t, path, body)
-	t.Setenv("CONFIG_FILE", path)
+	chdir(t, dir)
 	return path
 }
 

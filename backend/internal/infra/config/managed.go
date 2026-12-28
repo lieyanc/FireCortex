@@ -22,36 +22,26 @@ const (
 	DefaultDockerSocketHost = "unix:///var/run/docker.sock"
 )
 
-// ResolveConfigFilePath 返回当前进程将使用的配置文件路径。
+// ResolveConfigFilePath 返回默认配置文件路径。
 func ResolveConfigFilePath() string {
-	return resolveConfigFile()
+	return DefaultConfigFile
 }
 
 // NeedsSetup 判断当前实例是否应当进入首次 Web 引导模式（Setup Mode）。
 // 此检查只读磁盘，不会创建或改写 config.json。
 //
 // 判定规则：
-//   - 若显式设置 BOOTSTRAP_COMPLETED=true，不进入 Setup Mode；
 //   - 若 config.json 已存在：仅当其中显式存在 bootstrap.completed == false 时进入 Setup Mode；
 //     老版本 config.json 缺少 bootstrap 键时视为已完成初始化，绝不误入向导；
 //   - 若 config.json 不存在：
 //   - 同目录存在旧版 config.yaml/config.yml（需走旧配置迁移）时不进入 Setup Mode；
-//   - 显式设置了 POSTGRES_DSN 环境变量（自动化无交互部署）时不进入 Setup Mode；
-//   - 否则进入 Setup Mode。
-func NeedsSetup() (bool, string, error) {
-	path := resolveConfigFile()
-	if raw, ok := os.LookupEnv("BOOTSTRAP_COMPLETED"); ok {
-		if strings.EqualFold(strings.TrimSpace(raw), "true") || strings.TrimSpace(raw) == "1" {
-			return false, path, nil
-		}
-	}
+//   - 否则进入 Setup Mode（无交互部署可传 --skip-setup 直接从模板释放 config.json）。
+func NeedsSetup(configPath string) (bool, string, error) {
+	path := normalizeConfigPath(configPath)
 
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if hasLegacyYAMLFile(path) {
-			return false, path, nil
-		}
-		if strings.TrimSpace(os.Getenv("POSTGRES_DSN")) != "" {
 			return false, path, nil
 		}
 		return true, path, nil
@@ -85,8 +75,8 @@ func hasLegacyYAMLFile(jsonPath string) bool {
 }
 
 // LoadForSetup 在不创建或不改写 config.json 的前提下加载引导模式所需的配置默认值。
-func LoadForSetup() (Config, error) {
-	path := resolveConfigFile()
+func LoadForSetup(configPath string) (Config, error) {
+	path := normalizeConfigPath(configPath)
 	fc := templateConfig()
 	fc.Bootstrap.Completed = false
 
@@ -179,9 +169,7 @@ type PreparedSetupConfig struct {
 func (cfg PreparedSetupConfig) Save() error { return writeConfigFile(cfg.path, cfg.encoded) }
 
 func PrepareInitializedConfig(path string, input InitializedConfigInput) (PreparedSetupConfig, error) {
-	if strings.TrimSpace(path) == "" {
-		path = resolveConfigFile()
-	}
+	path = normalizeConfigPath(path)
 
 	fc := templateConfig()
 	if existing, err := os.ReadFile(path); err == nil {
@@ -293,13 +281,10 @@ func (c Config) HasManagedCoreServices() bool {
 	return c.ManagedPostgresEnabled || (c.ManagedRedisEnabled && normalizeCacheDriver(c.CacheDriver) == "redis")
 }
 
-// EffectiveManagedDockerHost 返回最终生效的 Docker Engine 地址（配置 > DOCKER_HOST > 默认 unix socket）。
+// EffectiveManagedDockerHost 返回最终生效的 Docker Engine 地址（config.json > 默认 unix socket）。
 func (c Config) EffectiveManagedDockerHost() string {
 	if host := strings.TrimSpace(c.ManagedDockerHost); host != "" {
 		return host
-	}
-	if envHost := strings.TrimSpace(os.Getenv("DOCKER_HOST")); envHost != "" {
-		return envHost
 	}
 	return DefaultDockerSocketHost
 }
@@ -401,9 +386,7 @@ type InfraConfigPatch struct {
 
 // PatchInfraConfig 校验并原子更新 config.json 中的常用基础设施项（保持密钥与未知键不变）。
 func PatchInfraConfig(path string, patch InfraConfigPatch) (Config, error) {
-	if strings.TrimSpace(path) == "" {
-		path = resolveConfigFile()
-	}
+	path = normalizeConfigPath(path)
 	fc, err := readExistingOrTemplate(path)
 	if err != nil {
 		return Config{}, err
@@ -502,6 +485,18 @@ func PatchInfraConfig(path string, patch InfraConfigPatch) (Config, error) {
 	if patch.UpdateProxyBaseURL != nil {
 		fc.Update.ProxyBaseURL = strings.TrimSpace(*patch.UpdateProxyBaseURL)
 	}
+	if strings.EqualFold(strings.TrimSpace(fc.Update.Source), "proxy") {
+		if strings.TrimSpace(fc.Update.ProxyBaseURL) == "" {
+			return Config{}, errors.New("invalid update config: update.proxy_base_url must be set when update.source is proxy")
+		}
+		if err := validateHTTPIntegrationURL(fc.Update.ProxyBaseURL, "update.proxy_base_url"); err != nil {
+			return Config{}, err
+		}
+	} else if strings.TrimSpace(fc.Update.ProxyBaseURL) != "" {
+		if err := validateHTTPIntegrationURL(fc.Update.ProxyBaseURL, "update.proxy_base_url"); err != nil {
+			return Config{}, err
+		}
+	}
 
 	candidate := buildConfig(path, fc)
 	if err := candidate.Validate(); err != nil {
@@ -535,9 +530,7 @@ type SwitchDatabasePatch struct {
 
 // PatchDatabaseConfig 校验并原子切换 config.json 中的数据库与缓存连接配置（不删旧数据目录）。
 func PatchDatabaseConfig(path string, patch SwitchDatabasePatch) (Config, error) {
-	if strings.TrimSpace(path) == "" {
-		path = resolveConfigFile()
-	}
+	path = normalizeConfigPath(path)
 	fc, err := readExistingOrTemplate(path)
 	if err != nil {
 		return Config{}, err

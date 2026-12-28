@@ -387,8 +387,8 @@ Applying an update works as follows:
 Requirements and caveats:
 
 - The process needs write permission on the directory that contains the executable and on `update.download_dir`. The provided systemd unit satisfies this for `/opt/firecortex`.
-- Integrity relies on SHA-256 checksums only; releases are not signed. Trust rests on HTTPS and GitHub. With `update.source` set to `proxy`, downloads go through `update.proxy_base_url`, so use only a mirror host you control.
-- There is no automatic rollback if a new version fails to start. Keep `Restart=always` in systemd so a crash at least restarts the service. To roll back or update by hand, repeat the install steps with the release you want and run `sudo systemctl restart firecortex`.
+- Integrity checks enforce `SHA256SUMS` plus `version.json` asset digests and optional Ed25519 signatures (`version.json.sig` and `SHA256SUMS.sig` when `UPDATE_SIGNING_KEY` and an embedded public key are configured; invalid signatures are rejected, while missing signatures fall back to mandatory SHA-256 verification). With `update.source` set to `proxy`, downloads go through `update.proxy_base_url`, so use only a mirror host you control.
+- On Unix, the updater stages the binary in the install directory, hard-links the previous binary to `.bak`, atomically swaps it into place, and verifies `/healthz` on startup. If startup fails (excluding environment errors such as port conflicts), it automatically rolls back to `.bak`; after 3 seconds of healthy operation, `.bak` is cleaned up. Keep `Restart=always` in systemd as an additional safeguard.
 
 ```json
 {
@@ -404,7 +404,7 @@ Requirements and caveats:
 }
 ```
 
-`channel` is `stable` or `dev`, and `source` is `github` or `proxy`. An empty `repo` defaults to `lieyanc/FireCortex`, and an empty `proxy_base_url` defaults to `https://dl.repo.chycloud.top`.
+`channel` is `stable` or `dev`, and `source` is `github` or `proxy`. An empty `repo` defaults to `lieyanc/FireCortex`. `proxy_base_url` defaults to empty and must be explicitly configured when `source` is set to `proxy`.
 
 ### Build from Source
 
