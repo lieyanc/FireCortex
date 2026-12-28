@@ -275,6 +275,20 @@ func splitKVTokens(input string) []string {
 	return tokens
 }
 
+// inspectCoreContainer 同时迁移旧版 FireCortex 托管容器的默认重启策略。
+func inspectCoreContainer(ctx context.Context, client managedports.DockerClient, spec managedports.ContainerSpec, service string) (*managedports.ContainerInfo, error) {
+	ctr, err := client.InspectContainer(ctx, spec.Name)
+	if err != nil || ctr == nil {
+		return ctr, err
+	}
+	if ctr.RestartPolicy == "unless-stopped" && ctr.Labels[managedports.ManagedLabelKey] == "true" && ctr.Labels[managedports.ServiceLabelKey] == service {
+		if err := client.UpdateRestartPolicy(ctx, ctr.ID, spec.RestartPolicy); err != nil {
+			return nil, fmt.Errorf("update %s restart policy: %w", spec.Name, err)
+		}
+	}
+	return ctr, nil
+}
+
 // EnsurePostgres 确保托管的 PostgreSQL + pgvector 容器处于运行态并通过 pg_isready 探活。
 func EnsurePostgres(
 	ctx context.Context,
@@ -303,9 +317,9 @@ func EnsurePostgres(
 		return fmt.Errorf("ensure docker network %q: %w", spec.Network, err)
 	}
 
-	existing, err := client.InspectContainer(ctx, spec.Name)
+	existing, err := inspectCoreContainer(ctx, client, spec, managedports.CoreServicePostgres)
 	if err != nil {
-		emit("inspect", "Failed to inspect PostgreSQL container: "+err.Error(), 0, "failed", nil)
+		emit("inspect", "Failed to prepare PostgreSQL container: "+err.Error(), 0, "failed", nil)
 		return err
 	}
 
@@ -401,9 +415,9 @@ func EnsureRedis(
 		return fmt.Errorf("ensure docker network %q: %w", spec.Network, err)
 	}
 
-	existing, err := client.InspectContainer(ctx, spec.Name)
+	existing, err := inspectCoreContainer(ctx, client, spec, managedports.CoreServiceRedis)
 	if err != nil {
-		emit("inspect", "Failed to inspect Redis container: "+err.Error(), 0, "failed", nil)
+		emit("inspect", "Failed to prepare Redis container: "+err.Error(), 0, "failed", nil)
 		return err
 	}
 

@@ -18,8 +18,6 @@ runs:
         SOURCE_SHA: ${{ inputs.source-sha }}
       run: node apps/desktop/scripts/desktop-source.mjs
     - uses: pnpm/action-setup@v5
-      with:
-        version: 10.17.0
     - uses: actions/setup-node@v5
       with:
         node-version-file: .nvmrc

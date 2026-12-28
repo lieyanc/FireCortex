@@ -71,6 +71,15 @@ func (f *fakeDockerClient) CreateContainer(_ context.Context, spec managedports.
 	}
 	return "id-" + spec.Name, nil
 }
+func (f *fakeDockerClient) UpdateRestartPolicy(_ context.Context, id, policy string) error {
+	for _, ctr := range f.containers {
+		if ctr.ID == id {
+			ctr.RestartPolicy = policy
+			return nil
+		}
+	}
+	return errors.New("unknown container")
+}
 func (f *fakeDockerClient) StartContainer(_ context.Context, nameOrID string) error {
 	f.started = append(f.started, nameOrID)
 	for _, c := range f.containers {
@@ -147,6 +156,21 @@ func TestEnsurePostgresAndRedisLifecycle(t *testing.T) {
 	}
 	if len(fake.pulledImages) != 2 || len(fake.started) != 2 {
 		t.Fatalf("unexpected docker calls for redis: pulled=%v started=%v", fake.pulledImages, fake.started)
+	}
+}
+
+func TestEnsureRedisMigratesRunningManagedContainerInPlace(t *testing.T) {
+	ctr := &managedports.ContainerInfo{
+		ID: "existing-redis", Running: true, Status: "running", RestartPolicy: "unless-stopped",
+		Labels: map[string]string{managedports.ManagedLabelKey: "true", managedports.ServiceLabelKey: managedports.CoreServiceRedis},
+	}
+	spec := managedports.ContainerSpec{Name: managedports.RedisContainerName, RestartPolicy: "on-failure"}
+	fake := &fakeDockerClient{containers: map[string]*managedports.ContainerInfo{spec.Name: ctr}}
+	if err := EnsureRedis(context.Background(), fake, spec, "secret", nil); err != nil {
+		t.Fatal(err)
+	}
+	if ctr.RestartPolicy != "on-failure" || len(fake.started) != 0 || len(fake.restarted) != 0 {
+		t.Fatalf("expected in-place migration, policy=%q started=%v restarted=%v", ctr.RestartPolicy, fake.started, fake.restarted)
 	}
 }
 

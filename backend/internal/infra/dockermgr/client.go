@@ -549,8 +549,9 @@ func (c *HTTPClient) InspectContainer(ctx context.Context, name string) (*Contai
 			Labels map[string]string `json:"Labels"`
 		}
 		HostConfig struct {
-			Memory       int64
-			PortBindings map[string][]struct{ HostPort string }
+			RestartPolicy struct{ Name string }
+			Memory        int64
+			PortBindings  map[string][]struct{ HostPort string }
 		}
 		Mounts []struct{ Type, Source, Destination string }
 	}
@@ -581,7 +582,8 @@ func (c *HTTPClient) InspectContainer(ctx context.Context, name string) (*Contai
 		}
 	}
 	return &ContainerInfo{
-		HostPorts: ports, BindMounts: mounts, MemoryBytes: payload.HostConfig.Memory, Env: env,
+		RestartPolicy: payload.HostConfig.RestartPolicy.Name,
+		HostPorts:     ports, BindMounts: mounts, MemoryBytes: payload.HostConfig.Memory, Env: env,
 		ID:      payload.ID,
 		Name:    strings.TrimPrefix(payload.Name, "/"),
 		Image:   payload.Config.Image,
@@ -688,6 +690,21 @@ func (c *HTTPClient) CreateContainer(ctx context.Context, spec ContainerSpec) (s
 		return "", fmt.Errorf("decode create container response: %w", err)
 	}
 	return out.ID, nil
+}
+
+// UpdateRestartPolicy 原地更新容器重启策略。
+func (c *HTTPClient) UpdateRestartPolicy(ctx context.Context, nameOrID, policy string) error {
+	payload := map[string]any{"RestartPolicy": map[string]string{"Name": policy}}
+	resp, err := c.doJSON(ctx, c.httpClient, http.MethodPost, "/containers/"+url.PathEscape(nameOrID)+"/update", payload)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return readDockerAPIError("update restart policy for "+nameOrID, resp)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
 }
 
 // StartContainer 启动指定容器。

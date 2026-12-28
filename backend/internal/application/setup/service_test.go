@@ -85,9 +85,10 @@ func (s *stubDockerClient) StartContainer(_ context.Context, nameOrID string) er
 	}
 	return nil
 }
-func (s *stubDockerClient) StopContainer(context.Context, string, int) error    { return nil }
-func (s *stubDockerClient) RestartContainer(context.Context, string, int) error { return nil }
-func (s *stubDockerClient) RemoveContainer(context.Context, string, bool) error { return nil }
+func (s *stubDockerClient) UpdateRestartPolicy(context.Context, string, string) error { return nil }
+func (s *stubDockerClient) StopContainer(context.Context, string, int) error          { return nil }
+func (s *stubDockerClient) RestartContainer(context.Context, string, int) error       { return nil }
+func (s *stubDockerClient) RemoveContainer(context.Context, string, bool) error       { return nil }
 func (s *stubDockerClient) ContainerStats(context.Context, string) (managedports.ContainerStats, error) {
 	return managedports.ContainerStats{}, nil
 }
